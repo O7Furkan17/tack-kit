@@ -167,6 +167,34 @@ describe('Chat', () => {
     expect(box().value).toBe('');
   });
 
+  it('puts a refused message back and says why', async () => {
+    const session = new FakeSession();
+    session.sendText.mockReturnValueOnce(
+      Promise.reject(
+        new TackKitError({
+          code: 'queue_full',
+          message: 'Too many messages are waiting.',
+          status: 409,
+          retryable: false,
+        }),
+      ),
+    );
+    render(session);
+
+    type('Sixth');
+    press('Enter');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(box().value).toBe('Sixth');
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Too many messages are waiting.',
+    );
+    type('Sixth!');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('does not send blank text', () => {
     const session = new FakeSession();
     render(session);
@@ -185,6 +213,7 @@ describe('Chat', () => {
     act(() => {
       button('Stop')?.click();
     });
+    expect(document.activeElement).toBe(box());
     press('Escape');
 
     expect(session.cancelTurn.mock.calls).toStrictEqual([['t1'], ['t1']]);
@@ -235,9 +264,9 @@ describe('Chat', () => {
     render(session);
 
     expect(container.querySelector('.tk-assistant')?.textContent).toBe(
-      'Hel Stopped',
+      'Assistant: Hel Stopped',
     );
-    expect(container.querySelector('.tk-user')?.textContent).toBe('Hi');
+    expect(container.querySelector('.tk-user')?.textContent).toBe('You: Hi');
   });
 
   it('removes a queued turn by cancelling it', () => {
@@ -323,8 +352,28 @@ describe('Chat', () => {
     act(() => {
       button('Try again')?.click();
     });
-
     expect(session.retryTurn).toHaveBeenCalledWith('t1');
+
+    act(() => {
+      session.show(
+        timeline(
+          [
+            ...session.current.items,
+            {
+              kind: 'message',
+              id: 'm9',
+              role: 'user',
+              text: 'Again',
+              state: 'done',
+              turnId: 't2',
+            },
+          ],
+          { t1: 'failed', t2: 'running' },
+          't2',
+        ),
+      );
+    });
+    expect(button('Try again')).toBeUndefined();
   });
 
   it('shows the text of a turn the log does not show yet', () => {

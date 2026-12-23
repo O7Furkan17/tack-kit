@@ -7,6 +7,7 @@ import {
   withOptimisticTurns,
 } from '@tack-kit/core';
 import {
+  type CSSProperties,
   type SubmitEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -32,6 +33,8 @@ export interface ChatLabels {
   readonly finished: string;
   readonly stopped: string;
   readonly stoppedMark: string;
+  readonly you: string;
+  readonly assistant: string;
   readonly failed: string;
   readonly reconnecting: string;
   readonly offline: string;
@@ -54,6 +57,8 @@ export const defaultChatLabels: ChatLabels = {
   finished: 'Answer finished.',
   stopped: 'Answer stopped.',
   stoppedMark: 'Stopped',
+  you: 'You',
+  assistant: 'Assistant',
   failed: 'The answer failed.',
   reconnecting: 'Reconnecting…',
   offline: 'The connection stopped.',
@@ -133,12 +138,22 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
           )}
         </p>
       )}
-      <div role="status" className="tk-visually-hidden">
+      <div role="status" style={visuallyHidden}>
         {announcement}
       </div>
     </div>
   );
 }
+
+// Inline, so the page reads right without the app's stylesheet.
+const visuallyHidden: CSSProperties = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clipPath: 'inset(50%)',
+  whiteSpace: 'nowrap',
+};
 
 function hasAnswerText(timeline: Timeline, turnId: string): boolean {
   return timeline.items.some(
@@ -234,6 +249,7 @@ function Transcript({
             item.turnId !== undefined &&
             turns[item.turnId] === 'cancelled'
           }
+          last={index === rows.length - 1}
           session={session}
           words={words}
           renderItem={renderItem}
@@ -268,6 +284,8 @@ function rowKey(item: TimelineItem | OptimisticItem, index: number): string {
 interface RowProps {
   readonly item: TimelineItem | OptimisticItem;
   readonly stopped: boolean;
+  /** Only the latest failure offers a retry, so a retried turn is not sent twice. */
+  readonly last: boolean;
   readonly session: ConversationSession;
   readonly words: ChatLabels;
   readonly renderItem: ((item: TimelineItem) => ReactNode) | undefined;
@@ -276,6 +294,7 @@ interface RowProps {
 function Row({
   item,
   stopped,
+  last,
   session,
   words,
   renderItem,
@@ -284,6 +303,9 @@ function Row({
     case 'message':
       return (
         <div className={`tk-row tk-${item.role}`} data-state={item.state}>
+          <span style={visuallyHidden}>
+            {item.role === 'user' ? words.you : words.assistant}:{' '}
+          </span>
           {item.text}
           {stopped && <span className="tk-stopped"> {words.stoppedMark}</span>}
         </div>
@@ -291,6 +313,7 @@ function Row({
     case 'optimistic':
       return (
         <div className="tk-row tk-user" data-state="sending">
+          <span style={visuallyHidden}>{words.you}: </span>
           {item.text ?? item.label ?? item.intent}
         </div>
       );
@@ -309,7 +332,10 @@ function Row({
     case 'error': {
       const turnId = item.turnId;
       const retry =
-        item.retryable && turnId !== undefined && session.canRetry(turnId);
+        last &&
+        item.retryable &&
+        turnId !== undefined &&
+        session.canRetry(turnId);
       return (
         <div className="tk-row tk-error">
           {item.message}
@@ -348,6 +374,7 @@ function Queue({ queue, session, words }: QueueProps): ReactNode {
           {index === head && (
             <button
               type="button"
+              aria-label={`${words.sendNow}: ${item.text ?? ''}`}
               onClick={() => void session.sendNow(item.turnId)}
             >
               {words.sendNow}
@@ -382,11 +409,18 @@ function Composer({
   words,
 }: ComposerProps): ReactNode {
   const [text, setText] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [refusal, setRefusal] = useState<string>();
   const send = (): void => {
     const value = text.trim();
     if (value === '' || disabled) return;
     setText('');
-    void onSend(value);
+    setRefusal(undefined);
+    onSend(value).catch((error: unknown) => {
+      // A refused message goes back into an empty box, so it is not lost.
+      setText((current) => (current === '' ? value : current));
+      setRefusal(error instanceof Error ? error.message : String(error));
+    });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (
@@ -410,6 +444,7 @@ function Composer({
       }}
     >
       <textarea
+        ref={box}
         aria-label={words.message}
         placeholder={words.placeholder}
         value={text}
@@ -417,17 +452,31 @@ function Composer({
         disabled={disabled}
         onChange={(event) => {
           setText(event.target.value);
+          setRefusal(undefined);
         }}
         onKeyDown={onKeyDown}
       />
       {running && (
-        <button type="button" className="tk-stop" onClick={onStop}>
+        <button
+          type="button"
+          className="tk-stop"
+          onClick={() => {
+            // The button goes away when the answer ends; keep focus nearby.
+            box.current?.focus();
+            onStop();
+          }}
+        >
           {words.stop}
         </button>
       )}
       <button type="submit" disabled={disabled || text.trim() === ''}>
         {words.send}
       </button>
+      {refusal !== undefined && (
+        <p className="tk-refusal" role="alert">
+          {refusal}
+        </p>
+      )}
     </form>
   );
 }

@@ -39,20 +39,32 @@ function log(messages: number, deltas: number): unknown[] {
   return records;
 }
 
-function streamingCost(messages: number, deltas: number): number {
-  const records = log(messages, deltas);
+function streamingRound(records: unknown[], deltas: number): number {
   const streamed = records.length - deltas;
-  let best = Infinity;
-  for (let round = 0; round < 5; round += 1) {
-    const builder = new TimelineBuilder();
-    for (let i = 0; i < streamed; i += 1) builder.apply(records[i]);
-    const start = performance.now();
-    for (let i = streamed; i < records.length; i += 1) {
-      builder.apply(records[i]);
-      // Stands in for a UI frame.
-      if (i % 50 === 0) builder.snapshot();
-    }
-    best = Math.min(best, performance.now() - start);
+  const builder = new TimelineBuilder();
+  for (let i = 0; i < streamed; i += 1) builder.apply(records[i]);
+  const start = performance.now();
+  for (let i = streamed; i < records.length; i += 1) {
+    builder.apply(records[i]);
+    // Stands in for a UI frame.
+    if (i % 50 === 0) builder.snapshot();
+  }
+  return performance.now() - start;
+}
+
+/** The best time of each case, with rounds interleaved so load hits both. */
+function streamingCosts(
+  cases: readonly (readonly [number, number])[],
+): number[] {
+  const logs = cases.map(([messages, deltas]) => log(messages, deltas));
+  const best = cases.map(() => Infinity);
+  for (let round = 0; round < 9; round += 1) {
+    cases.forEach(([, deltas], index) => {
+      best[index] = Math.min(
+        best[index] ?? Infinity,
+        streamingRound(logs[index] ?? [], deltas),
+      );
+    });
   }
   return best;
 }
@@ -60,15 +72,19 @@ function streamingCost(messages: number, deltas: number): number {
 describe('streaming cost', () => {
   // Ratios keep the test stable on slow machines.
   it('does not grow with the length of the conversation', () => {
-    const short = streamingCost(100, 5_000);
-    const long = streamingCost(10_000, 5_000);
+    const [short = 0, long = 0] = streamingCosts([
+      [100, 5_000],
+      [10_000, 5_000],
+    ]);
 
     expect(long / short).toBeLessThan(4);
   });
 
   it('grows linearly with the number of deltas', () => {
-    const single = streamingCost(10, 10_000);
-    const double = streamingCost(10, 20_000);
+    const [single = 0, double = 0] = streamingCosts([
+      [10, 10_000],
+      [10, 20_000],
+    ]);
 
     expect(double / single).toBeLessThan(3);
   });

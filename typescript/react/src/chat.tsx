@@ -4,6 +4,7 @@ import {
   type PendingItem,
   type Timeline,
   type TimelineItem,
+  type TurnStatus,
   withOptimisticTurns,
 } from '@tack-kit/core';
 import {
@@ -18,25 +19,36 @@ import {
 
 import { useSessionView } from './hooks.js';
 
-/** The words a chat shows; pass some to translate or rename them. */
+/** The words a chat shows or reads out; pass some to translate or rename them. */
 export interface ChatLabels {
+  /** Names the transcript for screen readers. */
   readonly transcript: string;
+  /** Names the message box for screen readers. */
   readonly message: string;
   readonly placeholder: string;
   readonly send: string;
   readonly stop: string;
+  /** Names the queue for screen readers. */
   readonly queued: string;
   readonly sendNow: string;
+  /** Removes a queued turn. */
   readonly cancel: string;
   readonly retry: string;
   readonly thinking: string;
+  /** Announced when an answer finishes. */
   readonly finished: string;
+  /** Announced when an answer is stopped. */
   readonly stopped: string;
+  /** Shown after a stopped answer. */
   readonly stoppedMark: string;
+  /** Names the speaker for screen readers. */
   readonly you: string;
+  /** Names the speaker for screen readers. */
   readonly assistant: string;
+  /** Announced when an answer fails. */
   readonly failed: string;
   readonly reconnecting: string;
+  /** Shown when the session stopped without a message. */
   readonly offline: string;
   readonly reconnect: string;
   readonly archived: string;
@@ -75,8 +87,9 @@ export interface ChatProps {
 }
 
 /**
- * A complete chat: the transcript, the queue with stop and send now, the
- * message box and a status line for screen readers.
+ * A chat: the transcript, the queue with send now and remove, the message box
+ * with Stop, and a status line for screen readers. Cards are drawn only
+ * through `renderItem`.
  */
 export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
   const words = { ...defaultChatLabels, ...labels };
@@ -90,10 +103,24 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
     (item) => item.kind !== 'pending',
   );
   const announcement = useAnnouncement(timeline, state.replayedTo, words);
+  const [refusal, setRefusal] = useState<string>();
+  const [retried, setRetried] = useState<ReadonlySet<string>>(new Set());
+  // Shows why the server refused a button's request.
+  const attempt = (request: () => Promise<unknown>): void => {
+    setRefusal(undefined);
+    request().catch((error: unknown) => {
+      setRefusal(messageOf(error));
+    });
+  };
+  const retry = (turnId: string): void => {
+    setRetried((before) => new Set(before).add(turnId));
+    attempt(() => session.retryTurn(turnId));
+  };
+  const lastError = rows.findLastIndex((item) => item.kind === 'error');
   const openedFor = useRef<ConversationSession>(undefined);
   if (state.connection === 'open') openedFor.current = session;
   const stop = (): void => {
-    if (running !== undefined) void session.cancelTurn(running);
+    if (running !== undefined) attempt(() => session.cancelTurn(running));
   };
 
   return (
@@ -101,13 +128,26 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
       <Transcript
         rows={rows}
         turns={timeline.turns}
+        lastError={lastError}
+        retried={retried}
+        onRetry={retry}
         session={session}
         words={words}
         thinking={running !== undefined && !hasAnswerText(timeline, running)}
         renderItem={renderItem}
       />
       {queue.length > 0 && (
-        <Queue queue={queue} session={session} words={words} />
+        <Queue
+          queue={queue}
+          head={sendableHead(timeline, queue)}
+          onSendNow={(turnId) => {
+            attempt(() => session.sendNow(turnId));
+          }}
+          onRemove={(turnId) => {
+            attempt(() => session.cancelTurn(turnId));
+          }}
+          words={words}
+        />
       )}
       <Composer
         disabled={state.archived}
@@ -116,6 +156,11 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
         onStop={stop}
         words={words}
       />
+      {refusal !== undefined && (
+        <p className="tk-refusal" role="alert">
+          {refusal}
+        </p>
+      )}
       {state.connection === 'failed' ? (
         <p className="tk-connection" role="alert">
           {state.error?.message ?? words.offline}{' '}
@@ -145,7 +190,7 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
   );
 }
 
-// Inline, so the page reads right without the app's stylesheet.
+// Inline, so this text stays hidden without the app's stylesheet.
 const visuallyHidden: CSSProperties = {
   position: 'absolute',
   width: 1,
@@ -154,6 +199,30 @@ const visuallyHidden: CSSProperties = {
   clipPath: 'inset(50%)',
   whiteSpace: 'nowrap',
 };
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// Send now sends a text turn and every queued turn before it, and only when
+// all of them are text turns (CONTRACT.md §7.5). A queued card answer draws no
+// row, so the queue's order is read from `turns`, whose keys keep the order in
+// which the log first named each turn.
+function sendableHead(
+  timeline: Timeline,
+  queue: readonly PendingItem[],
+): string | undefined {
+  const texts = new Set(
+    queue.filter((item) => item.source === 'text').map((item) => item.turnId),
+  );
+  let head: string | undefined;
+  for (const [turnId, status] of Object.entries(timeline.turns)) {
+    if (status !== 'queued') continue;
+    if (!texts.has(turnId)) break;
+    head = turnId;
+  }
+  return head;
+}
 
 function hasAnswerText(timeline: Timeline, turnId: string): boolean {
   return timeline.items.some(
@@ -177,31 +246,46 @@ function connectionLine(
 }
 
 // The transcript does not announce itself, since every streamed word would be
-// read out; this says once how each live answer ended.
+// read out; this says once how each live answer ended. Only a run seen open
+// past the replay boundary counts as live (CONTRACT.md §8.6), and each
+// announcement gets a new element so a repeated text is read again.
 function useAnnouncement(
   timeline: Timeline,
   replayedTo: number | undefined,
   words: ChatLabels,
-): string {
-  const [said, setSaid] = useState('');
-  const last = useRef<string | undefined>(undefined);
+): ReactNode {
+  const [said, setSaid] = useState({ text: '', count: 0 });
+  const liveOpen = useRef<string | undefined>(undefined);
   const open = timeline.openRunId;
+  const live = replayedTo !== undefined && timeline.cursor > replayedTo;
   useEffect(() => {
-    const ended = last.current;
-    last.current = open;
+    const ended = liveOpen.current;
+    liveOpen.current = live ? open : undefined;
     if (ended === undefined || ended === open) return;
-    if (replayedTo === undefined || timeline.cursor <= replayedTo) return;
-    const status = timeline.turns[ended];
-    if (status === 'succeeded') setSaid(words.finished);
-    else if (status === 'cancelled') setSaid(words.stopped);
-    else if (status === 'failed') setSaid(words.failed);
-  }, [open, timeline.turns, timeline.cursor, replayedTo, words]);
-  return said;
+    const text = endingText(timeline.turns[ended], words);
+    if (text !== undefined) {
+      setSaid((before) => ({ text, count: before.count + 1 }));
+    }
+  }, [open, live, timeline.turns, words]);
+  return <span key={said.count}>{said.text}</span>;
+}
+
+function endingText(
+  status: TurnStatus | undefined,
+  words: ChatLabels,
+): string | undefined {
+  if (status === 'succeeded') return words.finished;
+  if (status === 'cancelled') return words.stopped;
+  if (status === 'failed') return words.failed;
+  return undefined;
 }
 
 interface TranscriptProps {
   readonly rows: readonly (TimelineItem | OptimisticItem)[];
   readonly turns: Timeline['turns'];
+  readonly lastError: number;
+  readonly retried: ReadonlySet<string>;
+  readonly onRetry: (turnId: string) => void;
   readonly session: ConversationSession;
   readonly words: ChatLabels;
   readonly thinking: boolean;
@@ -211,6 +295,9 @@ interface TranscriptProps {
 function Transcript({
   rows,
   turns,
+  lastError,
+  retried,
+  onRetry,
   session,
   words,
   thinking,
@@ -249,8 +336,15 @@ function Transcript({
             item.turnId !== undefined &&
             turns[item.turnId] === 'cancelled'
           }
-          last={index === rows.length - 1}
-          session={session}
+          retryable={
+            index === lastError &&
+            item.kind === 'error' &&
+            item.retryable &&
+            item.turnId !== undefined &&
+            !retried.has(item.turnId) &&
+            session.canRetry(item.turnId)
+          }
+          onRetry={onRetry}
           words={words}
           renderItem={renderItem}
         />
@@ -284,9 +378,12 @@ function rowKey(item: TimelineItem | OptimisticItem, index: number): string {
 interface RowProps {
   readonly item: TimelineItem | OptimisticItem;
   readonly stopped: boolean;
-  /** Only the latest failure offers a retry, so a retried turn is not sent twice. */
-  readonly last: boolean;
-  readonly session: ConversationSession;
+  /**
+   * Only the latest failure offers a retry, and only until it is retried, so
+   * a turn is not sent twice.
+   */
+  readonly retryable: boolean;
+  readonly onRetry: (turnId: string) => void;
   readonly words: ChatLabels;
   readonly renderItem: ((item: TimelineItem) => ReactNode) | undefined;
 }
@@ -294,8 +391,8 @@ interface RowProps {
 function Row({
   item,
   stopped,
-  last,
-  session,
+  retryable,
+  onRetry,
   words,
   renderItem,
 }: RowProps): ReactNode {
@@ -331,18 +428,15 @@ function Row({
       );
     case 'error': {
       const turnId = item.turnId;
-      const retry =
-        last &&
-        item.retryable &&
-        turnId !== undefined &&
-        session.canRetry(turnId);
       return (
         <div className="tk-row tk-error">
           {item.message}
-          {retry && (
+          {retryable && turnId !== undefined && (
             <button
               type="button"
-              onClick={() => void session.retryTurn(turnId)}
+              onClick={() => {
+                onRetry(turnId);
+              }}
             >
               {words.retry}
             </button>
@@ -357,25 +451,32 @@ function Row({
 
 interface QueueProps {
   readonly queue: readonly PendingItem[];
-  readonly session: ConversationSession;
+  /** The one turn that offers send now; it sends the turns before it too. */
+  readonly head: string | undefined;
+  readonly onSendNow: (turnId: string) => void;
+  readonly onRemove: (turnId: string) => void;
   readonly words: ChatLabels;
 }
 
-function Queue({ queue, session, words }: QueueProps): ReactNode {
-  // Send now sends the text turns at the head of the queue together, up to the
-  // one pressed (CONTRACT.md §7.5), so only the last of them offers it.
-  let head = -1;
-  while (queue[head + 1]?.source === 'text') head += 1;
+function Queue({
+  queue,
+  head,
+  onSendNow,
+  onRemove,
+  words,
+}: QueueProps): ReactNode {
   return (
     <ol className="tk-queue" aria-label={words.queued}>
-      {queue.map((item, index) => (
+      {queue.map((item) => (
         <li key={item.turnId} className="tk-queued">
           <span>{item.text ?? item.label ?? item.intent}</span>
-          {index === head && (
+          {item.turnId === head && (
             <button
               type="button"
               aria-label={`${words.sendNow}: ${item.text ?? ''}`}
-              onClick={() => void session.sendNow(item.turnId)}
+              onClick={() => {
+                onSendNow(item.turnId);
+              }}
             >
               {words.sendNow}
             </button>
@@ -383,7 +484,9 @@ function Queue({ queue, session, words }: QueueProps): ReactNode {
           <button
             type="button"
             aria-label={`${words.cancel}: ${item.text ?? item.label ?? ''}`}
-            onClick={() => void session.cancelTurn(item.turnId)}
+            onClick={() => {
+              onRemove(item.turnId);
+            }}
           >
             {words.cancel}
           </button>
@@ -417,9 +520,10 @@ function Composer({
     setText('');
     setRefusal(undefined);
     onSend(value).catch((error: unknown) => {
-      // A refused message goes back into an empty box, so it is not lost.
-      setText((current) => (current === '' ? value : current));
-      setRefusal(error instanceof Error ? error.message : String(error));
+      // A message that was not accepted goes back into the box, before
+      // anything typed since.
+      setText((current) => (current === '' ? value : `${value}\n${current}`));
+      setRefusal(messageOf(error));
     });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {

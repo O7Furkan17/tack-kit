@@ -333,6 +333,26 @@ describe('Chat', () => {
     );
   });
 
+  it('offers no retry for a turn the session cannot resend', () => {
+    const session = new FakeSession();
+    session.canRetry = (): boolean => false;
+    session.current = timeline(
+      [
+        {
+          kind: 'error',
+          turnId: 't1',
+          code: 'model_unavailable',
+          message: 'The model server is unavailable. Try again.',
+          retryable: true,
+        },
+      ],
+      { t1: 'failed' },
+    );
+    render(session);
+
+    expect(button('Try again')).toBeUndefined();
+  });
+
   it('offers to retry a failed turn the session can resend', () => {
     const session = new FakeSession();
     session.current = timeline(

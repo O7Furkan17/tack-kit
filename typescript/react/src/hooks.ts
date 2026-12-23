@@ -9,11 +9,12 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 /**
  * Opens a session for one conversation while the component is mounted, and
- * closes it on unmount or when `conversation` changes. Returns `undefined`
- * until the first effect has run.
+ * closes it on unmount or when the conversation's id or `client` changes.
+ * Returns `undefined` until the session for this id is open.
  *
- * `options` is read when the session opens; a change takes effect with the
- * next conversation.
+ * Only the conversation's id is used: the session reads the conversation
+ * itself, so its replay boundary is current. `options` is read when the
+ * session opens; a later change takes effect with the next session.
  */
 export function useConversationSession(
   client: ChatClient,
@@ -24,9 +25,9 @@ export function useConversationSession(
   const id = typeof conversation === 'string' ? conversation : conversation.id;
   useEffect(() => {
     // A closed session cannot start again, so StrictMode's second effect
-    // gets a session of its own. `conversation` and `options` are left out of
-    // the dependencies: only the id decides which session is open.
-    const opened = client.createSession(conversation, options);
+    // gets a session of its own. Only the id is passed: a `Conversation`
+    // object may be old, and its `lastSeq` would become the replay boundary.
+    const opened = client.createSession(id, options);
     opened.start();
     setSession(opened);
     return () => {

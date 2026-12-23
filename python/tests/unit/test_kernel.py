@@ -54,7 +54,7 @@ from tack_kit.log.state import OpenRun, QueueEntry, Source
 from tack_kit.settings import Settings
 
 _TTL = 30_000
-# The duration the helpers give a turn: the default `turn_default_seconds`.
+# The default `turn_default_seconds`.
 _RUN_MS = 600_000
 _Refusal = Literal["intent_unknown", "invalid_args"] | None
 _ACTIONS = (
@@ -64,7 +64,6 @@ _ACTIONS = (
 
 
 def _conversation(settings: Settings | None = None) -> Conversation:
-    # Mints i1, i2, ... in the order the kernel asks.
     return Conversation((f"i{n}" for n in count(1)), settings)
 
 
@@ -97,7 +96,7 @@ def _running() -> Conversation:
 
 
 def _with_open_card() -> Conversation:
-    # Turn i1 opened card i3 and ended; no run is open.
+    # Turn i1 opened card i3 and ended.
     conversation = _running()
     conversation.do(Emit("i1", (CardOpen("confirm", _ACTIONS, {}),)))
     conversation.do(Finish("i1"))
@@ -111,9 +110,6 @@ def _wrote(conversation: Conversation, plan: Plan) -> list[str]:
 def _payload(plan: Plan, index: int) -> dict[str, Any]:
     record = plan.append[index]
     return json.loads(record_json(record.seq, record.data))["event"]
-
-
-# Acceptance (§5.2, §7.4) ------------------------------------------------------
 
 
 def test_a_turn_starts_at_once_when_no_run_is_open() -> None:
@@ -140,7 +136,7 @@ def test_a_turn_waits_behind_the_open_run() -> None:
     assert plan.state.queue == (QueueEntry("i3", "text"),)
     assert plan.last_active_at == EPOCH + 200
     assert _wrote(conversation, plan) == ["CUSTOM tack-kit.turn_queued"]
-    # An acceptance does not renew the open run's lease.
+    # An acceptance does not renew the lease.
     assert plan.state.run == OpenRun(
         "i1", "text", EPOCH + 100, EPOCH + 100 + _RUN_MS, EPOCH + 100 + _TTL
     )
@@ -341,7 +337,6 @@ def test_a_caller_is_held_to_its_active_turns() -> None:
 
     assert conversation.do(_text("k2")).result == Accepted("i3", "queued")
     assert conversation.do(_text("k3")).result == Refused("rate_limited")
-    # Another caller's turns are not this caller's.
     assert conversation.do(_text("k4", caller="other")).result == (
         Accepted("i4", "queued")
     )
@@ -359,7 +354,7 @@ def test_turns_in_other_conversations_count_for_the_caller() -> None:
 
 
 def test_a_turn_steered_into_a_server_run_counts_until_that_run_ends() -> None:
-    # §2.7: the server run i1 takes the caller's turns i2 and i3 into its run.
+    # Server run i1 takes turns i2 and i3 into its run (§2.7).
     conversation = _conversation(Settings(active_turns_max_per_caller=2))
     conversation.do(StartServerRun("digest"))
     conversation.do(_text("k1"))
@@ -470,9 +465,6 @@ def test_the_page_context_is_deleted_however_its_turn_ends(
     assert conversation.turns[turn_id].page_context is None
 
 
-# Leases and recovery (§5.3 rule 11) -------------------------------------------
-
-
 def test_a_lease_has_expired_at_its_expiry() -> None:
     conversation = _running()
 
@@ -509,7 +501,7 @@ def test_a_dead_worker_is_lost_however_late_recovery_comes() -> None:
 
 
 def test_a_lease_that_ends_with_the_deadline_is_lost_not_timed_out() -> None:
-    # Rule 11: turn_timeout only when the deadline is earlier than the expiry.
+    # Rule 11.
     conversation = _conversation(Settings(lease_ttl_ms=999))
     conversation.do(_text("k1", seconds=1))
     conversation.do(Renew("i1"), after_ms=1)
@@ -520,7 +512,7 @@ def test_a_lease_that_ends_with_the_deadline_is_lost_not_timed_out() -> None:
 
 
 def test_a_run_ends_at_its_own_duration_not_at_the_longest() -> None:
-    # §5.3 rule 11: the deadline is RUN_STARTED plus the run's maxSeconds.
+    # CONTRACT.md §5.3 rule 11.
     settings = Settings(turn_max_seconds=86_400, lease_ttl_ms=100_000_000)
     conversation = _conversation(settings)
     conversation.do(_text("k1", seconds=7_200))
@@ -534,8 +526,7 @@ def test_a_run_ends_at_its_own_duration_not_at_the_longest() -> None:
 
 
 def test_a_run_shorter_than_its_lease_times_out_even_when_its_worker_died() -> None:
-    # §5.3 rule 11: the TTL is the same for every run, so the deadline of a
-    # run shorter than it comes first.
+    # CONTRACT.md §5.3 rule 11.
     conversation = _conversation()
     conversation.do(_text("k1", seconds=5))
 
@@ -556,8 +547,7 @@ def test_a_queued_turn_runs_with_the_duration_it_was_accepted_with() -> None:
 
 
 def test_a_queued_run_keeps_its_duration_when_a_restart_lowers_the_longest() -> None:
-    # §2.7: turnMaxSeconds bounds a duration when the server fixes it; a run
-    # that waits keeps the duration it was accepted with.
+    # CONTRACT.md §2.7.
     conversation = _running()
     conversation.do(_text("k2"))
     conversation.do(StartServerRun("digest"))
@@ -583,7 +573,7 @@ def test_no_turn_is_given_more_than_the_longest_duration() -> None:
 
 
 def test_a_turn_may_run_shorter_than_its_request_names_but_never_longer() -> None:
-    # §7.3: the app may shorten the duration a request names, never lengthen it.
+    # CONTRACT.md §7.3.
     conversation = _conversation()
     longer = replace(_text("k1", seconds=301), requested_seconds=300)
 
@@ -665,9 +655,6 @@ def test_a_finished_run_starts_the_next_and_stops_nothing() -> None:
     ]
 
 
-# Cancel (§5.4 rule 12) --------------------------------------------------------
-
-
 def test_a_cancel_of_an_unknown_turn_writes_nothing() -> None:
     conversation = _running()
 
@@ -699,7 +686,7 @@ def test_a_waiting_card_answer_and_a_running_server_run_cannot_be_cancelled() ->
 
 
 def test_a_server_run_that_never_started_is_unknown_to_cancel() -> None:
-    # §5.4 rule 12: a held, withdrawn or archive-dropped run has no record.
+    # CONTRACT.md §5.4 rule 12.
     conversation = _running()
     conversation.do(StartServerRun("sync"))
     conversation.do(StartServerRun("report", key="r1"))
@@ -774,7 +761,6 @@ def test_a_cancel_that_writes_nothing_leaves_recovery_to_write() -> None:
 
     assert refused.result == Refused("turn_not_cancellable")
     assert _wrote(conversation, refused) == lost
-    # An ended turn keeps the status the log gave it.
     ended = conversation.do(Cancel("i1"), after_ms=_TTL)
     assert ended.result == Cancelled("succeeded")
     assert _wrote(conversation, ended) == ["RUN_ERROR turn_lost"]
@@ -782,9 +768,6 @@ def test_a_cancel_that_writes_nothing_leaves_recovery_to_write() -> None:
     unknown = conversation.do(Cancel("i99"), after_ms=_TTL)
     assert unknown.result == Refused("turn_not_found")
     assert _wrote(conversation, unknown) == ["RUN_ERROR turn_lost"]
-
-
-# Archive (§5.4 rule 13) -------------------------------------------------------
 
 
 def test_an_archive_ends_a_run_that_recovery_would_have_ended() -> None:
@@ -806,7 +789,6 @@ def test_an_archive_ends_a_run_that_recovery_would_have_ended() -> None:
         "i1": "cancelled",
         "i3": "cancelled",
     }
-    # The held server run never started, so it has no record to keep.
     assert plan.forget == ("i4",)
 
 
@@ -825,7 +807,7 @@ def test_an_archive_of_an_idle_conversation_has_no_handler() -> None:
     assert conversation.do(Cancel("i1")).result == Cancelled("succeeded")
 
 
-# §2.7: the default duration is the one set, or follows a lowered ceiling.
+# CONTRACT.md §2.7.
 _DEFAULTS = [
     pytest.param(Settings(turn_default_seconds=900), 900, id="set"),
     pytest.param(Settings(turn_max_seconds=300), 300, id="lowered-ceiling"),
@@ -836,7 +818,7 @@ _DEFAULTS = [
 def test_an_idle_archive_run_has_the_default_duration(
     settings: Settings, seconds: int
 ) -> None:
-    # §4.1: every RunInfo carries a duration, the archive run's included.
+    # CONTRACT.md §4.1.
     conversation = _conversation(settings)
 
     plan = conversation.do(Archive())
@@ -856,9 +838,6 @@ def test_a_second_archive_writes_nothing() -> None:
     assert (plan.result, plan.append, plan.turns) == (Done(), (), ())
     assert conversation.do(Emit("i1", (MessageStart(),))).result == Fenced()
     assert conversation.do(Recover(), after_ms=_TTL * 100).append == ()
-
-
-# Server runs (§5.1 rule 8) ----------------------------------------------------
 
 
 def test_a_server_run_starts_at_once_or_waits_without_a_record() -> None:
@@ -898,7 +877,7 @@ def test_a_server_run_has_the_duration_the_app_names_or_the_default(
 
 
 def test_a_request_with_the_key_of_a_held_server_run_joins_it() -> None:
-    # §5.1 rule 8.
+    # CONTRACT.md §5.1 rule 8.
     conversation = _running()
     first = conversation.do(StartServerRun("report", {"n": 1}, key="r1"))
     conversation.do(_text("k2"))
@@ -928,7 +907,7 @@ def test_a_merge_without_arguments_or_duration_takes_none_and_the_default() -> N
 
 
 def test_a_request_in_the_step_that_starts_the_held_run_gets_a_new_one() -> None:
-    # Recovery runs first, so the held run has started and is not merged into.
+    # Recovery starts the held run first, so nothing merges into it.
     conversation = _running()
     conversation.do(StartServerRun("report", {"n": 1}, key="r1"))
 
@@ -939,8 +918,7 @@ def test_a_request_in_the_step_that_starts_the_held_run_gets_a_new_one() -> None
     assert conversation.turns["i3"].args == {"n": 1}
 
 
-# Every way a keyed server run ends (§5.3 rules 10 and 11), with the step's
-# clock: once it ends, its key no longer merges anything.
+# Every way a keyed server run ends, with the step's clock (§5.3).
 _ENDS = [
     pytest.param(Finish("i1"), 100, id="finished"),
     pytest.param(Fail("i1"), 100, id="failed"),
@@ -1047,7 +1025,7 @@ def test_a_merged_request_needs_no_room_under_the_bound() -> None:
 
 
 def test_a_withdrawn_server_run_leaves_the_queue_and_writes_nothing() -> None:
-    # A withdrawn held run never starts and touches nothing else (§5.1 rule 8).
+    # CONTRACT.md §5.1 rule 8.
     conversation = _running()
     conversation.do(StartServerRun("report", key="r2"))
     conversation.do(StartServerRun("report", {"n": 1}, key="r1"))
@@ -1066,14 +1044,13 @@ def test_a_withdrawn_server_run_leaves_the_queue_and_writes_nothing() -> None:
         QueueEntry("i6", "text"),
     )
     assert plan.state == replace(before, queue=kept)
-    # The log has no record of it, so the store forgets it.
     assert (plan.turns, plan.forget) == ((), (withdrawn.turn_id,))
     started = [conversation.do(Finish(turn)) for turn in ("i1", "i3", "i5")]
     assert [plan.dispatch for plan in started] == ["i3", "i5", "i6"]
     assert conversation.turns["i5"].args == {"n": 3}
 
 
-# Nothing held for the job and key, so the withdraw does nothing.
+# Nothing held for the job and key.
 _NOTHING_HELD = [
     pytest.param([], id="nothing-at-all"),
     pytest.param([StartServerRun("report", key="r1")], id="running"),
@@ -1100,8 +1077,7 @@ def test_a_withdraw_with_nothing_held_does_nothing(before: list[Command]) -> Non
 
 
 def test_a_withdraw_comes_before_the_recovery_that_is_due() -> None:
-    # Like a cancel of a queued turn (§5.3 rule 11): the withdrawn run, next
-    # in the queue, never starts; recovery starts the run behind it.
+    # Recovery starts the run behind the withdrawn one (§5.3 rule 11).
     conversation = _running()
     conversation.do(StartServerRun("report", key="r1"))
     conversation.do(StartServerRun("report", {"n": 2}, key="r2"))
@@ -1142,7 +1118,7 @@ def test_a_withdrawn_key_starts_a_new_run_and_frees_its_room() -> None:
 def test_a_server_run_beyond_the_bound_is_refused() -> None:
     conversation = _conversation(Settings(server_runs_max=1))
     conversation.do(_text("k1"))
-    # A waiting user turn does not count toward the bound.
+    # A waiting user turn does not count.
     conversation.do(_text("k2"))
     held = conversation.do(StartServerRun("job"))
 
@@ -1174,9 +1150,6 @@ def test_a_server_run_request_writes_the_recovery_that_is_due() -> None:
 
     assert plan.result == Accepted("i3", "running")
     assert _wrote(conversation, plan) == ["RUN_ERROR turn_lost", "RUN_STARTED i3"]
-
-
-# Failures (§9.3) --------------------------------------------------------------
 
 
 def test_a_crashed_handler_ends_its_turn_as_failed() -> None:
@@ -1235,9 +1208,6 @@ def test_an_app_error_the_contract_refuses_is_written_as_turn_failed(
     assert _wrote(conversation, plan) == ["RUN_ERROR turn_failed"]
     assert _payload(plan, 0)["message"] == "Something went wrong. Please try again."
     assert _payload(plan, 0)["metadata"] == {"tack-kit": {"retryable": True}}
-
-
-# Handler output ---------------------------------------------------------------
 
 
 def test_one_emit_is_one_append_and_reports_the_ids_it_minted() -> None:
@@ -1349,8 +1319,7 @@ def test_a_value_the_wire_models_refuse_is_not_written() -> None:
 def test_an_app_error_is_written_while_it_fits_a_record_at_any_seq() -> None:
     conversation = _running()
     plan = conversation.do(Fail("i1", AppError("quota_exceeded", "m")))
-    # Bytes left after a one-character message, so a message of room + 1
-    # characters fills the record exactly and one more does not fit.
+    # Bytes left after a one-character message.
     room = 65_536 - len(record_json(MAX_SAFE_INTEGER, plan.append[0].data))
 
     for message, code in [
@@ -1363,8 +1332,7 @@ def test_an_app_error_is_written_while_it_fits_a_record_at_any_seq() -> None:
         assert _payload(plan, 0)["code"] == code
 
 
-# The longest id (`aaaa`) is neither the last action nor the last in sort
-# order, so finding it by position or by sorting picks another one.
+# The longest id is neither last nor last in sort order.
 _UNEVEN_ACTIONS = (
     CardAction(id="zz", label="Z", role="primary"),
     CardAction(id="aaaa", label="A", role="secondary"),
@@ -1377,8 +1345,7 @@ def _padded_card(pad: int) -> Emit:
 
 
 def _card_room() -> int:
-    # The longest `pad` the kernel accepts, found by search, so the tests
-    # below do not depend on the exact size of the final snapshot.
+    # The longest `pad` the kernel accepts, found by search.
     low, high = 0, 65_536
     while low < high:
         pad = (low + high + 1) // 2
@@ -1392,8 +1359,7 @@ def _card_room() -> int:
 
 
 def test_a_card_that_fills_a_record_is_refused() -> None:
-    # Its final snapshot is longer than its open one, so it could never be
-    # answered or expired (§5.6 rules 20 and 21).
+    # Its final snapshot would not fit (§5.6 rules 20 and 21).
     conversation = _running()
     plan = conversation.do(_padded_card(0))
     room = 65_536 - len(record_json(plan.append[0].seq, plan.append[0].data))
@@ -1409,16 +1375,14 @@ def test_the_largest_card_can_still_be_answered() -> None:
     conversation.do(_padded_card(_card_room()))
     conversation.do(Finish("i1"))
     info = CardSource(max_seconds=600, client_turn_id="k2", card_id="i3", action="aaaa")
-    # A control character with no short escape takes the most bytes in
-    # compact JSON: six (§2.5).
+    # U+0001 takes six bytes in compact JSON (§2.5).
     summary = chr(1) * 500
 
     plan = conversation.do(Accept(CALLER, info, meaning_hash="k2", summary=summary))
 
     assert plan.result == Accepted("i4", "running")
     assert conversation.cards["i3"].state == "answered"
-    # The answered snapshot fills a record exactly at the highest seq, so no
-    # larger card could be answered.
+    # The answered snapshot fills a record exactly.
     assert len(record_json(MAX_SAFE_INTEGER, plan.append[1].data)) == 65_536
 
 
@@ -1435,7 +1399,7 @@ def test_the_largest_card_can_still_be_expired() -> None:
 
 
 def test_an_app_event_value_is_at_most_16_384_bytes() -> None:
-    # §2.5 counts the value written compact: 11 bytes around the string here.
+    # 11 bytes surround the string (§2.5).
     conversation = _running()
     fits = AppEvent("acme.note", {"blob": "x" * 16_373})
     too_long = AppEvent("acme.note", {"blob": "x" * 16_374})
@@ -1447,11 +1411,8 @@ def test_an_app_event_value_is_at_most_16_384_bytes() -> None:
     assert refused.value.rule == "custom_size"
 
 
-# Steering and send now (§5.2, §7.5) -------------------------------------------
-
-
 def _steered(conversation: Conversation) -> Conversation:
-    # Turn i1 runs and has taken text turn i3 into its run; intent i4 waits.
+    # i1 runs with text turn i3 steered into it; intent i4 waits.
     conversation.do(_text("k2", "Shorter."))
     conversation.do(_intent("k3"))
     conversation.do(Steer("i1"))
@@ -1593,7 +1554,7 @@ def test_cancelling_a_steered_turn_cancels_the_run_it_joined() -> None:
 
 
 def test_a_turn_steered_into_a_server_run_cannot_be_cancelled() -> None:
-    # The server run i1 runs and has taken text turn i2 into its run.
+    # Server run i1 runs with text turn i2 steered into it.
     conversation = _conversation()
     conversation.do(StartServerRun("digest"))
     conversation.do(_text("k1"))
@@ -1666,7 +1627,7 @@ def test_send_now_cancels_the_open_user_run_and_starts_the_sent_turns_together()
         *_JOIN,
     ]
     assert (plan.stop, plan.dispatch, plan.urge) == ("i1", "i3", None)
-    # The handler gets the joined turn's page context once (§2.9 rule 10).
+    # Handed over once (§2.9 rule 10).
     assert plan.joined == (SteeredTurn("i4", "Second.", {"url": "/b"}),)
     assert conversation.turns["i4"].page_context is None
     statuses = [conversation.turns[t].status for t in ("i1", "i3", "i4", "i5", "i6")]
@@ -1700,7 +1661,7 @@ def test_a_refused_send_now_still_writes_the_recovery_that_is_due(
 def test_send_now_refuses_a_queued_card_answer_and_the_text_turns_behind_it(
     target: str,
 ) -> None:
-    # Card i3 is open; text turn i4 runs; answer i6 and text turn i7 wait.
+    # Card i3 is open; i4 runs; answer i6 and text turn i7 wait.
     conversation = _with_open_card()
     conversation.do(_text("k2"))
     conversation.do(_answer("k3", "i3"))
@@ -1758,8 +1719,7 @@ def test_sent_turns_wait_for_a_server_run_and_start_together_when_it_ends() -> N
 
 
 def test_sent_turns_start_ahead_of_held_server_runs() -> None:
-    # A held server run at the head stops a steering handler (§5.2), so the
-    # open user run is cancelled.
+    # A held server run at the head stops a steering handler (§5.2).
     conversation = _running()
     conversation.do(StartServerRun("sync"))
     conversation.do(_text("k2"))
@@ -1784,8 +1744,7 @@ def test_sent_turns_start_ahead_of_held_server_runs() -> None:
 def test_a_held_server_run_among_the_sent_turns_keeps_them_from_a_steering_handler(
     server: bool,
 ) -> None:
-    # The handler would stop at held run i4 and leave i5 behind (§5.2), so
-    # the sent turns are not offered to it.
+    # The handler would stop at held run i4 and leave i5 behind (§5.2).
     conversation = _conversation()
     conversation.do(StartServerRun("digest") if server else _text("k1"))
     first = conversation.do(_text("k2")).result
@@ -1834,8 +1793,7 @@ def test_a_dequeued_sent_turn_leaves_the_others_sent() -> None:
     assert conversation.state_in_log() == conversation.state_from_log()
 
 
-# Each case sends the same request twice, as a client does when the response
-# to the first one is lost (§7.5).
+# The same request twice, as after a lost response (§7.5).
 _REPEATS = [
     pytest.param(_text("k1"), False, None, "running", None, id="cancel"),
     pytest.param(_text("k1"), True, None, "queued", "i1", id="steering-handler"),
@@ -1874,7 +1832,7 @@ def test_a_repeated_send_now_never_cancels_a_run(
 
 
 def _sent_and_started() -> Conversation:
-    # Turn i1 runs; i3 is sent now, so i1 ends and i3 runs.
+    # i3 is sent now, so i1 ends and i3 runs.
     conversation = _running()
     conversation.do(_text("k2"))
     conversation.do(SendNow("i3"))

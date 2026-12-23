@@ -41,7 +41,6 @@ def test_checkpoints_follow_their_log(path: Path) -> None:
     assert seqs == sorted(set(seqs))
     assert seqs[-1] == last_seq
     for checkpoint in _load(path)["checkpoints"]:
-        # A reader that applied every record up to afterSeq holds that cursor.
         assert checkpoint["timeline"]["cursor"] == checkpoint["afterSeq"]
 
 
@@ -59,8 +58,7 @@ def test_tolerance_steps_are_well_formed(path: Path) -> None:
 
 @pytest.mark.parametrize("path", _by_name(TOLERANCE_FILES))
 def test_records_a_reader_cannot_use_are_rejected_by_the_models(path: Path) -> None:
-    # A reader decodes leniently, so it accepts more than the models; what it
-    # calls invalid or unknown must still be something a server never writes.
+    # What a lenient reader refuses, a server must never write.
     for step in _load(path)["steps"]:
         if step["result"] not in ("invalid", "unknown"):
             continue

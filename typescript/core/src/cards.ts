@@ -7,12 +7,7 @@ import type { DecodedCardContent } from './decode.js';
  */
 export type CardView = 'card' | 'summary' | 'hidden';
 
-/**
- * Derives a card's view from its latest content.
- *
- * @param content - The card's latest content.
- * @returns The view to draw.
- */
+/** Derives a card's view from its latest content. */
 export function cardView(content: DecodedCardContent): CardView {
   if (!('actions' in content)) return 'hidden';
   switch (content.state) {
@@ -23,7 +18,7 @@ export function cardView(content: DecodedCardContent): CardView {
     case 'answered': {
       if (content.summary === undefined) return 'hidden';
       const chosen = content.actions.find(({ id }) => id === content.action);
-      // The summary of a dismissal stays with the model but is not drawn.
+      // A dismissal is not drawn.
       return chosen?.role === 'dismiss' ? 'hidden' : 'summary';
     }
   }
@@ -31,9 +26,6 @@ export function cardView(content: DecodedCardContent): CardView {
 
 /**
  * Tells whether a card is in a final state, after which no snapshot applies.
- *
- * @param content - The card's latest content.
- * @returns True for `answered` and `expired`.
  */
 export function isFinalCard(content: DecodedCardContent): boolean {
   return content.state === 'answered' || content.state === 'expired';
@@ -42,11 +34,8 @@ export function isFinalCard(content: DecodedCardContent): boolean {
 const ROLE_ORDER = { dismiss: 0, secondary: 1, primary: 2, danger: 2 } as const;
 
 /**
- * Orders card actions as CONTRACT.md §6.3 suggests: dismiss, then secondary,
- * then primary and danger, keeping the server's order within each group.
- *
- * @param actions - The card's actions.
- * @returns A new array in display order.
+ * Orders card actions for display: dismiss, secondary, then primary and danger
+ * (CONTRACT.md §6.3).
  */
 export function sortCardActions(actions: readonly CardAction[]): CardAction[] {
   return actions.toSorted((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);

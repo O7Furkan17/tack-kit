@@ -8,9 +8,7 @@ from tack_kit.contract import SubmitTurn
 
 SUBMIT_TURN = schema_validator("SubmitTurn")
 
-# CONTRACT.md §2.7 lists the whitespace set. Regex engines disagree on `\s`, so
-# these cover each listed code point and a few that one engine or another also
-# counts as whitespace.
+# CONTRACT.md §2.7; regex engines disagree on `\s`.
 WHITESPACE = [
     0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680, *range(0x2000, 0x200B),
     0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF,

@@ -17,13 +17,7 @@ from tack_kit.contract.wire import (
 
 
 class TextSource(WireModel):
-    """A run started by text the user typed.
-
-    Attributes:
-        source: The discriminator, always `"text"`.
-        client_turn_id: The idempotency key of the request that started the turn.
-        max_seconds: The run's duration (CONTRACT.md §4.1).
-    """
+    """A run started by text the user typed."""
 
     source: Literal["text"] = "text"
     client_turn_id: ClientTurnId
@@ -31,16 +25,7 @@ class TextSource(WireModel):
 
 
 class IntentSource(WireModel):
-    """A run started by an intent, for example a menu item.
-
-    Attributes:
-        source: The discriminator, always `"intent"`.
-        client_turn_id: The idempotency key of the request that started the turn.
-        intent: The intent name.
-        label: The capability label the server resolves at acceptance
-            (CONTRACT.md §4.1). Absent when no capability names the intent.
-        max_seconds: The run's duration (§4.1).
-    """
+    """A run started by an intent, for example a menu item."""
 
     source: Literal["intent"] = "intent"
     client_turn_id: ClientTurnId
@@ -50,15 +35,7 @@ class IntentSource(WireModel):
 
 
 class CardSource(WireModel):
-    """A run started by the answer to a card.
-
-    Attributes:
-        source: The discriminator, always `"card"`.
-        client_turn_id: The idempotency key of the request that started the turn.
-        card_id: The answered card.
-        action: The id of the chosen action.
-        max_seconds: The run's duration (CONTRACT.md §4.1).
-    """
+    """A run started by the answer to a card."""
 
     source: Literal["card"] = "card"
     client_turn_id: ClientTurnId
@@ -68,12 +45,7 @@ class CardSource(WireModel):
 
 
 class ServerSource(WireModel):
-    """A run the server started on its own, without a request.
-
-    Attributes:
-        source: The discriminator, always `"server"`.
-        max_seconds: The run's duration (CONTRACT.md §4.1).
-    """
+    """A run the server started on its own, without a request."""
 
     source: Literal["server"] = "server"
     max_seconds: TurnSeconds

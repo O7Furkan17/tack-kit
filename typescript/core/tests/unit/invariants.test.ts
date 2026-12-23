@@ -4,7 +4,7 @@ import { TimelineBuilder, itemKey } from '../../src/index.js';
 
 const TIME = 1_764_000_000_000;
 
-// A small seeded generator: failures must reproduce, so no Math.random.
+// Seeded, so failures reproduce.
 function generator(seed: number): () => number {
   let state = seed;
   return () => {
@@ -88,7 +88,6 @@ function randomEvent(random: () => number): Record<string, unknown> {
 }
 
 describe('any sequence of events', () => {
-  // Logs no server would write still must leave a timeline a UI can draw.
   it('leaves a consistent timeline', () => {
     for (let seed = 1; seed <= 400; seed += 1) {
       const random = generator(seed);

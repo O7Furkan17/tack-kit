@@ -108,13 +108,10 @@ class _Writer:
 class RunEmitterImpl:
     """The fenced emitter of one run.
 
-    Every write is one Emit and so one append. When the run is no longer
-    the open run, the next write raises CancelledError and the runner stops
-    the handler.
+    Every write is one append. Once the run is no longer open, a write raises
+    CancelledError.
 
     Args:
-        send: Commits one Emit for this run.
-        clock: The server's clock.
         window_ms: The text merging window; 0 writes every chunk at once.
         fail: Called when a background write fails, to end the turn.
     """
@@ -134,14 +131,7 @@ class RunEmitterImpl:
         self._lock = asyncio.Lock()
 
     async def send(self, ops: tuple[EmitOp, ...]) -> tuple[str, ...]:
-        """Commit operations for this run, one append at a time.
-
-        Args:
-            ops: The operations.
-
-        Returns:
-            The ids they minted.
-        """
+        """Commit operations for this run and return the ids they minted."""
         # A timer write and a handler write must not interleave.
         async with self._lock:
             return await self._send(ops)

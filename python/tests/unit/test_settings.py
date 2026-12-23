@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from tack_kit.contract.wire import MAX_SAFE_INTEGER
 from tack_kit.settings import Cors, Settings
 
-# CONTRACT.md §2.7, copied by hand: every limit that has a default.
+# Copied by hand from CONTRACT.md §2.7.
 DEFAULTS = {
     "body_max_bytes": 65_536,
     "text_max_chars": 4_000,
@@ -18,7 +18,7 @@ DEFAULTS = {
     "conversations_page_max": 100,
     "stream_max_seconds": 300,
 }
-# §2.7: the run durations may also be raised, up to 86 400 seconds.
+# CONTRACT.md §2.7.
 DURATIONS = {"turn_max_seconds": 7_200, "turn_default_seconds": 600}
 PER_CALLER = [
     "active_turns_max_per_caller",
@@ -39,9 +39,9 @@ def test_defaults_are_the_contract_defaults() -> None:
     published = {name: getattr(limits, name) for name in DURATIONS}
     assert published == DURATIONS
     assert [getattr(settings, name) for name in PER_CALLER] == [None, None, None]
-    # §2.7: requests may not name a duration until the deployer allows it.
+    # CONTRACT.md §2.7.
     assert settings.turn_request_max_seconds is None
-    # §5.3 rule 11: the lease lasts 30 s by default.
+    # CONTRACT.md §5.3 rule 11.
     assert settings.lease_ttl_ms == 30_000
     assert settings.cors is None
 
@@ -103,10 +103,9 @@ def test_no_run_duration_goes_past_the_longest_one() -> None:
 def test_the_default_duration_follows_a_lowered_longest_one(
     longest: int, default: int
 ) -> None:
-    # §2.7: lowering only turnMaxSeconds lowers turnDefaultSeconds with it.
+    # CONTRACT.md §2.7.
     made = _settings(turn_max_seconds=longest)
     copied = dataclasses.replace(Settings(), turn_max_seconds=longest)
-    # A copy of lowered settings follows its own ceiling, down or back up.
     lowered = Settings(turn_max_seconds=300)
     recopied = dataclasses.replace(lowered, turn_max_seconds=longest)
 
@@ -126,7 +125,7 @@ def test_a_default_duration_that_is_set_is_the_one_in_force() -> None:
 
 
 def test_a_run_may_be_shorter_than_its_lease() -> None:
-    # §5.3 rule 11: the TTL is the same for every run, whatever its duration.
+    # The TTL does not depend on the duration (§5.3 rule 11).
     settings = _settings(turn_max_seconds=1, turn_default_seconds=1)
     assert settings.lease_ttl_ms == 30_000
 
@@ -290,7 +289,7 @@ def test_a_changed_copy_is_checked_like_a_new_object() -> None:
 
 
 def test_a_setting_is_given_by_name() -> None:
-    # A value without a name would land on whichever setting comes first.
+    # It would land on whichever setting comes first.
     with pytest.raises(ValidationError, match="positional"):
         Settings(1)  # type: ignore[misc]
     with pytest.raises(ValidationError, match="positional"):

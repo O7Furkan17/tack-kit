@@ -18,11 +18,9 @@ def _module_path(name: str) -> Path:
 
 
 def _imported(path: Path, node: ast.Import | ast.ImportFrom) -> list[str]:
-    # Every module an import statement may load, relative forms resolved
-    # against the importing module's package.
     if isinstance(node, ast.Import):
         return [alias.name for alias in node.names]
-    # A module and a package's __init__ both live in their folder's package.
+    # A module and a package's __init__ share their folder's package.
     package = ".".join(path.relative_to(PYTHON_DIR / "src").parent.parts)
     base = resolve_name("." * node.level + (node.module or ""), package)
     return [base] + [f"{base}.{alias.name}" for alias in node.names]
@@ -41,8 +39,7 @@ def test_the_wheel_leaves_out_the_fixture_writers() -> None:
 
 
 def test_no_shipped_module_imports_one_the_wheel_leaves_out() -> None:
-    # An installed package that imported a left-out module would fail on
-    # import, though every test in this checkout passes.
+    # Importing a left-out module fails only once installed.
     excluded = _excluded()
     shipped = [path for path in PACKAGE_DIR.rglob("*.py") if path not in excluded]
 

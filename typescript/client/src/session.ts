@@ -27,15 +27,9 @@ import {
 import type { Transport } from './transport.js';
 
 /**
- * Where a session stands:
- *
- * - `idle`: not started.
- * - `connecting`: opening the stream or waiting to try again; `error` then
- *   holds the last failure.
- * - `open`: the stream is open, or polling works.
- * - `ended`: the conversation is archived and fully read. Not an error.
- * - `failed`: stopped for good; `error` says why.
- * - `closed`: `close` was called.
+ * Where a session stands. `open` also means that polling works, `ended` that
+ * the conversation is archived and fully read, and `failed` that `error` says
+ * why.
  */
 export type ConnectionStatus =
   'idle' | 'connecting' | 'open' | 'ended' | 'failed' | 'closed';
@@ -57,10 +51,7 @@ export interface SessionState {
   /** True once the conversation is known to be archived: it is read-only. */
   readonly archived: boolean;
   /**
-   * Turns to draw after the timeline until the log shows them; pass them to
-   * `withOptimisticTurns` from `@tack-kit/core`. A sent turn whose first
-   * record the reader skipped as invalid is dropped once a record names its
-   * `turnId`, so it is not drawn forever.
+   * Turns to draw until the log shows them; pass them to `withOptimisticTurns`.
    */
   readonly sentTurns: readonly SentTurn[];
   /** Cards whose answer this session has sent and the log does not show yet. */
@@ -69,13 +60,11 @@ export interface SessionState {
 
 /** An event for the app: an app `CUSTOM` event or an event of unknown type. */
 export interface AppEvent {
-  /** The record's `seq`. */
   readonly seq: number;
   /** The decoded event, or the event of a type the reader does not know. */
   readonly event: DecodedEvent | UnknownEvent;
   /**
-   * False for a record that was already in the log when the session first
-   * attached, so a side effect does not run again on reload
+   * False for a record already in the log when the session first attached
    * (CONTRACT.md §8.6).
    */
   readonly live: boolean;
@@ -84,16 +73,15 @@ export interface AppEvent {
 /** Options of a session. */
 export interface SessionOptions {
   /**
-   * How to follow the log: the SSE stream, or polling `GET …/events` where a
-   * stream cannot be held open. Defaults to `stream`.
+   * Follow the log over SSE, or by polling `GET …/events`. Defaults to
+   * `stream`.
    */
   readonly transport?: 'stream' | 'poll';
   /** Receives app `CUSTOM` events and events of unknown type. */
   readonly onEvent?: (event: AppEvent) => void;
   /**
-   * Receives every problem the session reports: skipped or rule-breaking
-   * records and stream frames without a usable id (`invalid_event`), the
-   * reason the session failed, and an `idempotency_conflict`.
+   * Receives skipped records, unusable frames, the reason the session failed
+   * and an `idempotency_conflict`.
    */
   readonly onError?: (error: TackKitError) => void;
   /** When the timeline publishes; see `createTimelineStore`. */
@@ -102,7 +90,10 @@ export interface SessionOptions {
   readonly pollActiveMs?: number;
   /** The polling interval while nothing runs. Defaults to 20 000 ms. */
   readonly pollIdleMs?: number;
-  /** Returns a number in [0, 1) for the reconnect jitter. Defaults to `Math.random`. */
+  /**
+   * Returns a number in [0, 1) for the reconnect jitter. Defaults to
+   * `Math.random`.
+   */
   readonly random?: () => number;
   /** Creates a `clientTurnId`. Defaults to 32 random hex digits. */
   readonly createId?: () => string;
@@ -118,7 +109,9 @@ export interface SendOptions {
 export interface SendIntentOptions extends SendOptions {
   /** The intent's arguments, which the server checks against the intent. */
   readonly args?: Readonly<Record<string, JsonValue>>;
-  /** The label of the capability the user picked, drawn until the log answers. */
+  /**
+   * The label of the capability the user picked, drawn until the log answers.
+   */
   readonly label?: string;
 }
 
@@ -129,9 +122,8 @@ export interface AnswerCardOptions extends SendOptions {
 }
 
 /**
- * One conversation kept up to date: it follows the log, applies the receive
- * algorithm of CONTRACT.md §8.6 and the reconnect policy of §8.7, and tracks
- * what this tab has sent.
+ * One conversation kept up to date (CONTRACT.md §8.6, §8.7), with the turns
+ * this tab has sent.
  */
 export interface ConversationSession {
   /** The conversation this session follows. */
@@ -140,56 +132,33 @@ export interface ConversationSession {
   readonly timeline: Pick<TimelineStore, 'getSnapshot' | 'subscribe'>;
   /** The current state. The same object is returned until it changes. */
   getState(): SessionState;
-  /** Calls `listener` after each state change; returns the unsubscribe function. */
+  /**
+   * Calls `listener` after each state change; returns the unsubscribe function.
+   */
   subscribe(listener: () => void): () => void;
   /** Starts following the log. Also restarts a failed session. */
   start(): void;
   /**
-   * Stops following the log for good and releases the connection. From then
-   * on the state, the timeline snapshot and every callback stay silent.
-   *
-   * A request already sent by {@link ConversationSession.sendText},
-   * {@link ConversationSession.sendIntent},
-   * {@link ConversationSession.answerCard},
-   * {@link ConversationSession.retryTurn},
-   * {@link ConversationSession.cancelTurn} or
-   * {@link ConversationSession.archive} is not aborted: it finishes, with its
-   * retries, and its promise settles with the server's answer. Turns keep
-   * running on the server. A turn or a card answer asked for after close is
-   * not sent: its promise rejects with a plain `Error`, so the server never
-   * holds a turn that this session would not show.
+   * Stops following the log for good. Requests already sent still settle; a
+   * turn or card answer asked for later rejects.
    */
   close(): void;
   /**
-   * Sends a typed turn, repeating it with the same `clientTurnId` after a
-   * network failure or a retryable `408` or `5xx`: after 1 s, then after 3 s,
-   * each time at least as long as a `Retry-After` asks. When `Retry-After`
-   * asks for more than 10 s, it does not wait and rejects with that error. It
-   * resolves when the server accepts the turn and rejects with a
-   * `TackKitError` when the server refuses it, also after
-   * {@link ConversationSession.close}; a turn that settles after close
-   * changes no state. A `pageContext` that cannot be encoded as JSON is a
-   * caller error: the turn is not sent and it rejects at once with the
-   * `TypeError` of `JSON.stringify`.
+   * Sends a typed turn and resolves once the server accepts it. Transient
+   * failures are retried after 1 s and 3 s with the same `clientTurnId`; a
+   * `Retry-After` above 10 s rejects instead.
    */
   sendText(text: string, options?: SendOptions): Promise<TurnAccepted>;
   /**
-   * Sends an intent turn. It settles as {@link ConversationSession.sendText}
-   * does.
+   * Sends an intent turn. Settles as {@link ConversationSession.sendText} does.
    */
   sendIntent(
     intent: string,
     options?: SendIntentOptions,
   ): Promise<TurnAccepted>;
   /**
-   * Answers an open card with one of its actions. It settles as
-   * {@link ConversationSession.sendText} does.
-   *
-   * A card listed in `answeringCards` is busy: answering it again rejects with
-   * a plain `Error` and sends nothing. An accepted answer keeps the card busy
-   * until the log shows it, but only while the session follows the log
-   * (`connecting` or `open`). In any other state the card is freed as soon
-   * as the request settles, and a session that fails later frees it then.
+   * Answers an open card. Settles as {@link ConversationSession.sendText} does,
+   * and rejects while the card is in `answeringCards`.
    */
   answerCard(
     cardId: string,
@@ -197,40 +166,30 @@ export interface ConversationSession {
     options?: AnswerCardOptions,
   ): Promise<TurnAccepted>;
   /**
-   * Tells whether {@link ConversationSession.retryTurn} can send a failed
-   * turn again: its error is retryable and its content is at hand. A typed
-   * turn's text is in the log. An intent's `args` are not, so an intent can
-   * be retried only by the session that sent it. A card answer never can.
-   * It reads the published timeline and notifies no listener, so a render
-   * may call it.
+   * Tells whether {@link ConversationSession.retryTurn} can resend a failed
+   * turn. Only the session that sent an intent can retry it; a card answer
+   * never can. Safe to call during a render.
    */
   canRetry(turnId: string): boolean;
   /**
-   * Sends the content of a failed turn again as a new turn. It rejects with
-   * a plain `Error` when {@link ConversationSession.canRetry} is false, and
-   * otherwise settles as {@link ConversationSession.sendText} does.
+   * Sends a failed turn's content again as a new turn. Rejects when
+   * {@link ConversationSession.canRetry} is false.
    */
   retryTurn(turnId: string): Promise<TurnAccepted>;
-  /**
-   * Cancels a turn. It rejects with a `TackKitError` when the server refuses;
-   * {@link ConversationSession.close} does not abort it.
-   */
+  /** Cancels a turn. {@link ConversationSession.close} does not abort it. */
   cancelTurn(turnId: string): Promise<CancelResult>;
   /**
-   * Archives the conversation. It rejects with a `TackKitError` when the
-   * server refuses; {@link ConversationSession.close} does not abort it, and
-   * an answer that arrives after close changes no state.
+   * Archives the conversation. {@link ConversationSession.close} does not abort
+   * it.
    */
   archive(): Promise<Conversation>;
 }
 
-// CONTRACT.md §8.7 gives up a stream after 40 s without bytes; every other
-// request the receive loop waits for gets the same limit.
+// CONTRACT.md §8.7.
 const IDLE_TIMEOUT_MS = 40_000;
 const RECONNECT_DELAYS_MS = [1000, 3000, 10_000] as const;
 const RATE_LIMIT_DELAY_MS = 10_000;
 const JITTER = 0.2;
-// The contract's maximum page size; a server with a lower one clamps it (§2.7).
 const EVENTS_PAGE_MAX = 500;
 const POST_RETRY_DELAYS_MS = [1000, 3000] as const;
 const POST_WAIT_MAX_MS = 10_000;
@@ -243,7 +202,7 @@ interface RememberedIntent {
 }
 
 function randomId(): string {
-  // `randomUUID` needs a secure context in browsers; this does not.
+  // `randomUUID` needs a secure context in browsers.
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(
     '',
@@ -256,10 +215,6 @@ function asTackKitError(error: unknown): TackKitError {
     : clientError('network', 'The connection failed.', error);
 }
 
-/**
- * Tells whether a failed connection attempt is worth repeating with the
- * backoff of CONTRACT.md §8.7.
- */
 function isTransient(error: TackKitError): boolean {
   return (
     (error.code === 'network' && error.status === 0) ||
@@ -280,12 +235,7 @@ class Session implements ConversationSession {
   private readonly intents = new Map<string, RememberedIntent>();
   /** The cards whose answer request is in flight. */
   private readonly postingCards = new Set<string>();
-  /**
-   * The turns a record read so far names, whether the reader applied it or
-   * skipped it. A turn's first record opens it (CONTRACT.md §5.2), so a sent
-   * turn named here but missing from `clientTurns` started with a record the
-   * reader skipped, and the log will never show it.
-   */
+  /** Turns named by any record read so far, even one the reader skipped. */
   private readonly namedTurns = new Set<string>();
   private state: SessionState = {
     connection: 'idle',
@@ -298,10 +248,7 @@ class Session implements ConversationSession {
   private cursor = 0;
   /** The replay boundary of CONTRACT.md §8.6; undefined until captured. */
   private boundary: number | undefined;
-  /**
-   * The `lastSeq` a response reported together with `archived: true`.
-   * Nothing is appended after an archive, so it is the end of the log.
-   */
+  /** The end of the log, known once the conversation is archived. */
   private finalSeq: number | undefined;
   private wake: (() => void) | undefined;
   /** Set when the loop was woken while it was not waiting between polls. */
@@ -358,8 +305,7 @@ class Session implements ConversationSession {
     const removeFatalListener = this.transport.onFatal((error) => {
       if (this.loop === loop) this.fail(error);
     });
-    // CONTRACT.md §1.5: read /health once at startup. The session does not
-    // wait for it; a mismatch stops the transport and reaches the listener.
+    // Not awaited: a mismatch stops the transport and reaches the listener.
     void this.client.health().catch(() => undefined);
     void this.run(loop.signal).finally(removeFatalListener);
   }
@@ -420,8 +366,6 @@ class Session implements ConversationSession {
   ): Promise<TurnAccepted> {
     this.refuseWhenClosed();
     if (this.state.answeringCards.includes(cardId)) {
-      // One answer at a time, so a failure of one request can never free a
-      // card that another request has answered.
       throw new Error(`Card ${cardId} is already being answered.`);
     }
     const clientTurnId = this.newId();
@@ -443,7 +387,7 @@ class Session implements ConversationSession {
         // The card stays busy until the log shows its answer.
         this.nudge();
       } else {
-        // No log will show the answer, so nothing else would free the card.
+        // No log will show the answer, so the card is freed here.
         this.setState({
           answeringCards: this.state.answeringCards.filter(
             (id) => id !== cardId,
@@ -488,10 +432,7 @@ class Session implements ConversationSession {
     return conversation;
   }
 
-  // State ---------------------------------------------------------------------
-
   private setState(patch: Partial<SessionState>, clearError = false): void {
-    // A closed session is silent; requests that finish later change nothing.
     if (this.isClosed()) return;
     const { error, ...rest } = { ...this.state, ...patch };
     const next: SessionState =
@@ -522,8 +463,7 @@ class Session implements ConversationSession {
   private fail(error: TackKitError): void {
     if (this.isClosed()) return;
     this.loop?.abort();
-    // No log will show an accepted answer now, so nothing else would free
-    // its card; an answer still on its way frees its card when it settles.
+    // No log will show an accepted answer now, so its card is freed here.
     this.setState({
       connection: 'failed',
       error,
@@ -534,8 +474,7 @@ class Session implements ConversationSession {
     this.report(error);
   }
 
-  // Methods, because the state changes while a caller awaits and TypeScript
-  // would otherwise keep an earlier check's result.
+  // A method, so that TypeScript does not narrow the state across an await.
   private isClosed(): boolean {
     return this.state.connection === 'closed';
   }
@@ -546,19 +485,13 @@ class Session implements ConversationSession {
     return connection === 'connecting' || connection === 'open';
   }
 
-  /**
-   * Ends the wait between two polls, or the next one when a poll is in
-   * flight, so that polling picks up a change at once.
-   */
+  /** Ends the current or the next wait between two polls. */
   private nudge(): void {
     if (this.wake === undefined) this.woken = true;
     else this.wake();
   }
 
-  /**
-   * Refuses a new turn after close: the server would run it and this
-   * session, which shows nothing any more, would never show it.
-   */
+  /** The server would run a turn that this session never shows. */
   private refuseWhenClosed(): void {
     if (this.isClosed()) throw new Error('The session is closed.');
   }
@@ -567,7 +500,6 @@ class Session implements ConversationSession {
     return (this.options.createId ?? randomId)();
   }
 
-  /** Takes what a `Conversation` says about the log: its end and its archive flag. */
   private capture(conversation: Conversation): void {
     this.boundary ??= conversation.lastSeq;
     if (conversation.archived) {
@@ -576,10 +508,7 @@ class Session implements ConversationSession {
     }
   }
 
-  /**
-   * Drops the optimistic state that the published timeline now shows, and
-   * the intents that can no longer be retried.
-   */
+  /** Drops the optimistic state that the published timeline now shows. */
   private prune(): void {
     const timeline = this.store.getSnapshot();
     for (const clientTurnId of this.intents.keys()) {
@@ -609,8 +538,6 @@ class Session implements ConversationSession {
     );
   }
 
-  // Sending -------------------------------------------------------------------
-
   private async submit(
     turn: OptimisticTurn,
     send: () => Promise<TurnAccepted>,
@@ -634,8 +561,7 @@ class Session implements ConversationSession {
               sent.clientTurnId !== clientTurnId || !this.isLogged(sent),
           ),
       });
-      // When the log showed the turn before this response, it is already
-      // gone from the list and stays gone.
+      // The log may have shown the turn before this response arrived.
       this.nudge();
       return accepted;
     } catch (error) {
@@ -649,10 +575,8 @@ class Session implements ConversationSession {
   }
 
   /**
-   * Sends a turn, repeating it after a network or server failure that the
-   * error calls retryable. Every attempt carries the same `clientTurnId`, so
-   * the server never creates the turn twice (CONTRACT.md §7.4). Closing the
-   * session does not stop it: the caller is owed the server's answer.
+   * Retries with the same `clientTurnId`, so the server never creates the turn
+   * twice (CONTRACT.md §7.4). Closing the session does not stop it.
    */
   private async post(send: () => Promise<TurnAccepted>): Promise<TurnAccepted> {
     for (let attempt = 0; ; attempt += 1) {
@@ -668,8 +592,7 @@ class Session implements ConversationSession {
         ) {
           throw error;
         }
-        // §7.9: a 503 may say how long the server needs. Someone waits for
-        // this promise, so a longer wait is handed back to them as the error.
+        // The caller is waiting, so a longer `Retry-After` is thrown back.
         const delay = Math.max(scheduled, error.retryAfterMs ?? 0);
         if (delay > POST_WAIT_MAX_MS) throw error;
         await this.sleep(delay);
@@ -677,22 +600,20 @@ class Session implements ConversationSession {
     }
   }
 
-  /** Acts on a refused turn and returns the error to reject with. */
   private refused(error: unknown): unknown {
     if (error instanceof TackKitError) {
       if (error.code === 'conversation_archived') {
         this.setState({ archived: true });
         this.nudge();
       }
-      // The same id was sent with other content: a bug in the caller.
+      // A bug in the caller: the id was sent before with other content.
       if (error.code === 'idempotency_conflict') this.report(error);
     }
     return error;
   }
 
   private retryOf(turnId: string): (() => Promise<TurnAccepted>) | undefined {
-    // The published snapshot is what the app shows; publishing here would
-    // notify listeners while a render calls `canRetry`.
+    // Not flushed: a render may call `canRetry`.
     const timeline = this.store.getSnapshot();
     const retryable = timeline.items.some(
       (item) =>
@@ -718,16 +639,13 @@ class Session implements ConversationSession {
     return undefined;
   }
 
-  // Receiving -----------------------------------------------------------------
-
   private async run(signal: AbortSignal): Promise<void> {
     let failures = 0;
     let wasReset = false;
     this.setState({ connection: 'connecting' }, true);
     while (!isAborted(signal)) {
       let delay: number;
-      // Only the wait between two polls may be cut short by a send. A
-      // reconnect delay is owed to the server (§8.7).
+      // Only a poll wait may be cut short, never a reconnect delay (§8.7).
       let polling = false;
       try {
         if (this.boundary === undefined) {
@@ -742,7 +660,6 @@ class Session implements ConversationSession {
           return;
         }
         if (this.state.archived || this.options.transport === 'poll') {
-          // This read sees every change made so far.
           this.woken = false;
           await this.readPages(signal);
           if (isAborted(signal)) return;
@@ -759,8 +676,7 @@ class Session implements ConversationSession {
             failures = 0;
           });
           if (isAborted(signal)) return;
-          // The server closed the stream, which is not an error (§8.5). An
-          // archived conversation is finished through its pages at once.
+          // A closed stream is not an error (§8.5).
           delay = this.isArchived() ? 0 : this.backoff(failures);
           failures += 1;
           this.setState({ connection: 'connecting' }, true);
@@ -770,8 +686,7 @@ class Session implements ConversationSession {
         const problem = asTackKitError(error);
         if (problem.code === 'cursor_ahead') {
           this.reset();
-          // A server that keeps refusing a cursor of its own log would
-          // otherwise be asked again without a pause (§8.7).
+          // Back off from a server that keeps refusing its own cursor.
           if (!wasReset) {
             wasReset = true;
             continue;
@@ -779,18 +694,16 @@ class Session implements ConversationSession {
           delay = this.backoff(failures);
           failures += 1;
         } else if (!problem.retryable) {
-          // §8.7: an error body that calls the failure permanent overrides
-          // the status, as it does for a turn (§7.4).
+          // A permanent error body overrides the status (§8.7).
           this.fail(problem);
           return;
         } else if (problem.status === 429) {
-          // A Retry-After of 0 must not turn into a reconnect loop.
+          // A `Retry-After` of 0 must not turn into a reconnect loop.
           delay = Math.max(
             problem.retryAfterMs ?? RATE_LIMIT_DELAY_MS,
             RECONNECT_DELAYS_MS[0],
           );
         } else if (isTransient(problem)) {
-          // §7.9: a 503 may say how long the server needs.
           delay = Math.max(this.backoff(failures), problem.retryAfterMs ?? 0);
           failures += 1;
         } else {
@@ -803,8 +716,7 @@ class Session implements ConversationSession {
     }
   }
 
-  // A method, because the flag changes while the loop awaits and TypeScript
-  // would otherwise keep an earlier check's result.
+  // A method, so that TypeScript does not narrow the flag across an await.
   private isArchived(): boolean {
     return this.state.archived;
   }
@@ -815,9 +727,8 @@ class Session implements ConversationSession {
   }
 
   /**
-   * Forgets the timeline after `cursor_ahead`: the server holds a different
-   * log than this session (CONTRACT.md §8.6). The loop then reads the
-   * conversation again for a new boundary and attaches from 0.
+   * Starts over after `cursor_ahead`: the server holds a different log
+   * (CONTRACT.md §8.6).
    */
   private reset(): void {
     this.cursor = 0;
@@ -825,8 +736,7 @@ class Session implements ConversationSession {
     this.finalSeq = undefined;
     this.store.reset();
     this.namedTurns.clear();
-    // A turn or an answer the old log accepted may not exist in the new one.
-    // Only requests still in flight keep their optimistic state.
+    // The new log may lack accepted turns; keep only requests in flight.
     this.setState({
       archived: false,
       sentTurns: this.state.sentTurns.filter(
@@ -857,9 +767,8 @@ class Session implements ConversationSession {
   }
 
   /**
-   * Waits, ending early when the signal aborts. The wait between two polls
-   * is `wakeable`: {@link Session.nudge} ends it, so polling picks a change
-   * up at once.
+   * Waits `ms`, or less when the signal aborts or, if `wakeable`, when
+   * {@link Session.nudge} runs.
    */
   private sleep(
     ms: number,
@@ -906,8 +815,7 @@ class Session implements ConversationSession {
       const { body } = response;
       if (body === null) return;
       const reader = body.getReader();
-      // A fetch that ignores its signal never ends a pending read; cancelling
-      // the body does, so the idle limit and close hold whatever fetch does.
+      // A fetch may ignore its signal; cancelling the body still ends the read.
       either.addEventListener(
         'abort',
         () => {
@@ -925,16 +833,14 @@ class Session implements ConversationSession {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) {
-          // A body cancelled above ends as if the server had closed it.
+          // A cancelled body ends as if the server had closed it.
           either.throwIfAborted();
           return;
         }
         watch();
         const intact = parser.feed(decoder.decode(value, { stream: true }));
         if (intact && frames.length === 0) continue;
-        // Filling a gap can take longer than the idle limit, and the stream
-        // is not read meanwhile, so the watch pauses; each page request has
-        // its own limit.
+        // Paused while a gap is filled; each page request has its own limit.
         clearTimeout(idle);
         for (const frame of frames.splice(0)) {
           await this.takeFrame(frame, either, onRecordFrame);
@@ -956,9 +862,8 @@ class Session implements ConversationSession {
   }
 
   /**
-   * Gives up the stream over a protocol error (CONTRACT.md §8.3).
-   * Reconnecting from the cursor fetches the record the frame should have
-   * carried.
+   * Gives up the stream; reconnecting fetches the lost record (CONTRACT.md
+   * §8.3).
    */
   private refuseFrame(message: string): never {
     this.report(clientError('invalid_event', message));
@@ -970,8 +875,7 @@ class Session implements ConversationSession {
     signal: AbortSignal,
     onRecordFrame: () => void,
   ): Promise<void> {
-    // Frames of one chunk wait their turn; after close or a failure, and in
-    // a loop that a restart replaced, none of them may reach the app.
+    // A close or a restart drops the remaining frames of the chunk.
     signal.throwIfAborted();
     if (!isRecordFrame(frame)) return;
     const seq = frameSeq(frame);
@@ -997,10 +901,7 @@ class Session implements ConversationSession {
   }
 
   /**
-   * Reads the records between the cursor and a record that arrived early
-   * (CONTRACT.md §8.6).
-   *
-   * @returns True when the cursor reached the record just before `seq`.
+   * Fills the gap before `seq` (CONTRACT.md §8.6); true when it is complete.
    */
   private async fill(seq: number, signal: AbortSignal): Promise<boolean> {
     for (;;) {
@@ -1011,7 +912,6 @@ class Session implements ConversationSession {
     }
   }
 
-  /** Reads pages from the cursor until the server has no more. */
   private async readPages(signal: AbortSignal): Promise<void> {
     for (;;) {
       const before = this.cursor;
@@ -1037,7 +937,6 @@ class Session implements ConversationSession {
     for (const record of page.events as readonly unknown[]) {
       // An app callback may close the session between two records.
       signal.throwIfAborted();
-      // A record past a gap is never applied; the next page starts there.
       const raw = isObject(record) ? record.event : undefined;
       if (this.take(decodeRecord(record), raw) === 'gap') break;
     }
@@ -1049,20 +948,15 @@ class Session implements ConversationSession {
   }
 
   /**
-   * Applies one record with the receive algorithm of CONTRACT.md §8.6.
-   *
-   * @param record - The decoded record.
-   * @param event - The record's event as it arrived, read only for the turn
-   *   it names, even when it failed to decode.
+   * Applies one record (CONTRACT.md §8.6). `event` is the raw event, read for
+   * its turn even when it failed to decode.
    */
   private take(
     record: DecodedRecord,
     event: unknown,
   ): 'taken' | 'duplicate' | 'gap' {
-    // Noted before the record is applied, because applying it publishes the
-    // timeline and that drops the sent turns the log accounts for. A record
-    // past a gap does not count yet: the turn's first record may still be
-    // in the gap.
+    // Noted before applying, which publishes and drops the sent turns the log
+    // accounts for. A record past a gap does not count yet.
     const named = namedTurn(event);
     if (named !== undefined && (record.seq ?? Infinity) <= this.cursor + 1) {
       this.namedTurns.add(named);
@@ -1085,7 +979,7 @@ class Session implements ConversationSession {
     if (record.kind !== 'invalid') {
       const { seq, event } = record;
       const { onEvent } = this.options;
-      // An app callback or `onError` may have closed the session meanwhile.
+      // A callback may have closed the session meanwhile.
       if (outcome.app && onEvent !== undefined && !this.isClosed()) {
         const live = seq > (this.boundary ?? 0);
         guarded(() => {
@@ -1109,10 +1003,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Returns the turn a raw event names: the `runId` of a run event, or the
- * `turnId` in the value of a library CUSTOM event such as `turn_queued`.
- */
+/** Returns the turn that a raw run event or library notice names. */
 function namedTurn(event: unknown): string | undefined {
   if (!isObject(event)) return undefined;
   if (typeof event.runId === 'string') return event.runId;
@@ -1137,10 +1028,7 @@ function pageContextOf(options: SendOptions): {
     : { pageContext: { ...options.pageContext } };
 }
 
-/**
- * Tells whether a turn has ended in a way no retry can follow: it succeeded,
- * was cancelled, or failed with an error that is not retryable.
- */
+/** Tells whether a turn ended in a way no retry can follow. */
 function isSettledForGood(timeline: Timeline, turnId: string): boolean {
   const status = timeline.turns[turnId];
   if (status === 'succeeded' || status === 'cancelled') return true;
@@ -1154,15 +1042,8 @@ function isSettledForGood(timeline: Timeline, turnId: string): boolean {
 }
 
 /**
- * Runs a request the receive loop waits for with the idle limit of
- * CONTRACT.md §8.7. The wait ends at the limit or when `signal` aborts even
- * if the request ignores its own signal, as a custom `fetch` or a stuck token
- * provider may.
- *
- * @param signal - Ends the wait with its abort reason.
- * @param request - Sends the request with a signal that also aborts at the limit.
- * @returns The request's result.
- * @throws TackKitError `network` when the limit passes first.
+ * Applies the idle limit of CONTRACT.md §8.7, even when the request ignores its
+ * signal.
  */
 async function bounded<T>(
   signal: AbortSignal,
@@ -1197,15 +1078,14 @@ function isOpenCard(timeline: Timeline, cardId: string): boolean {
   const card = timeline.items.find(
     (item) => item.kind === 'card' && item.id === cardId,
   );
-  // A card the timeline has not drawn yet is still waiting for its answer.
+  // A card the timeline has not drawn yet still waits for its answer.
   return (
     card === undefined ||
     (card.kind === 'card' && card.content.state === 'open')
   );
 }
 
-// TypeScript narrows `signal.aborted` after a check and does not see that an
-// await can change it, so checks after an await read it through this function.
+// A function, so that TypeScript does not narrow `aborted` across an await.
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
 }
@@ -1221,16 +1101,7 @@ function guarded(callback: () => void): void {
   }
 }
 
-/**
- * Creates a session for one conversation. Apps call
- * `ChatClient.createSession` instead.
- *
- * @param client - The routes to use.
- * @param transport - The transport behind `client`, watched for a contract mismatch.
- * @param conversation - The conversation, or only its id.
- * @param options - The session's options.
- * @returns An idle session.
- */
+/** Creates an idle session. Apps call `ChatClient.createSession` instead. */
 export function createConversationSession(
   client: ChatClient,
   transport: Transport,

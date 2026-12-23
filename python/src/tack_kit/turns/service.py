@@ -51,15 +51,7 @@ class _Running:
 
 
 class TurnService:
-    """Runs one application's handler for every conversation of a store.
-
-    Args:
-        store: Where conversations are kept.
-        handler: The application's code for a turn.
-        clock: The server's clock.
-        settings: The server's settings.
-        ids: Mints ids; UUIDv7 on the clock by default.
-    """
+    """Runs one application's handler for every conversation of a store."""
 
     def __init__(
         self,
@@ -109,14 +101,7 @@ class TurnService:
     ) -> Plan:
         """Decide one command, commit it, then start and stop handlers.
 
-        Args:
-            conversation_id: The conversation.
-            cmd: The command.
-            need: The rows to load instead of `Need.of(cmd)`; None loads
-                `Need.of(cmd)`.
-
-        Returns:
-            The committed plan.
+        `need` replaces the rows of `Need.of(cmd)`.
         """
         if not self._open:
             raise RuntimeError("the turn service is not running; enter running() first")
@@ -146,19 +131,7 @@ class TurnService:
         page_context: JsonObject | None = None,
         max_seconds: int | None = None,
     ) -> Plan:
-        """Accept a typed turn.
-
-        Args:
-            conversation_id: The conversation.
-            caller_id: The authenticated caller.
-            client_turn_id: The client's key for the request (§7.4).
-            text: The typed text.
-            page_context: The page context to give its handler.
-            max_seconds: The duration the request names, if any.
-
-        Returns:
-            The committed plan.
-        """
+        """Accept a typed turn."""
         info = TextSource(
             client_turn_id=client_turn_id,
             max_seconds=max_seconds or self._settings.turn_seconds_default,
@@ -174,25 +147,14 @@ class TurnService:
         return await self.command(conversation_id, cmd)
 
     async def cancel(self, conversation_id: str, caller_id: str, turn_id: str) -> Plan:
-        """Cancel a waiting or running turn.
-
-        Args:
-            conversation_id: The conversation.
-            caller_id: The authenticated caller; unused here, because the
-                route checks ownership first.
-            turn_id: The turn.
-
-        Returns:
-            The committed plan.
-        """
+        """Cancel a waiting or running turn. The route checks ownership first."""
         del caller_id
         return await self.command(conversation_id, Cancel(turn_id))
 
     async def sweep_once(self) -> int:
         """End every run whose lease or deadline passed (§5.3 rule 11).
 
-        Returns:
-            How many conversations were swept.
+        Returns how many conversations were swept.
         """
         due = await self._store.due_runs(self._clock.now_ms(), limit=_SWEEP_BATCH)
         for conversation_id in due:

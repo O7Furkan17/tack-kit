@@ -23,7 +23,7 @@ HEALTH: Validator = Draft202012Validator(
     }
 )
 
-# The §13 example: every limit at its default, so the optional limits are off.
+# CONTRACT.md §13.
 DEFAULT_LIMITS: dict[str, Any] = {
     "bodyMaxBytes": 65536,
     "textMaxChars": 4000,
@@ -36,14 +36,14 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "turnDefaultSeconds": 600,
     "streamMaxSeconds": 300,
 }
-# §7.8: the limits that are off by default and present only when on.
+# CONTRACT.md §7.8.
 OFF_BY_DEFAULT = [
     "activeTurnsMaxPerCaller",
     "conversationsCreatePerMinute",
     "streamsMaxPerCaller",
     "turnRequestMaxSeconds",
 ]
-# §2.7: the limits that hold a run duration, at most a day.
+# CONTRACT.md §2.7.
 DURATIONS = ["turnMaxSeconds", "turnDefaultSeconds", "turnRequestMaxSeconds"]
 DAY = 86_400
 
@@ -85,7 +85,7 @@ def _model_accepts(body: dict[str, Any]) -> bool:
             )
             for key in ("eventsPageMax", "turnDefaultSeconds")
         ),
-        # §2.7: no run lasts longer than a day, so no duration limit says more.
+        # CONTRACT.md §2.7.
         *(
             pytest.param(
                 {**DEFAULT_LIMITS, key: seconds},

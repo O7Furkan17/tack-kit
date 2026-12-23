@@ -30,15 +30,13 @@ def _is_none(value: object) -> bool:
 
 
 def _reject_json_null(value: object, info: ValidationInfo) -> object:
-    # Python callers may pass None to mean "absent", but on the wire an
-    # optional field is left out, so a JSON null is a wrong type.
+    # None means absent in Python, but a JSON null is a wrong type.
     if value is None and info.mode == "json":
         raise ValueError("an optional field is left out, never null")
     return value
 
 
-# The `= None` default is written on each field rather than here, because type
-# checkers only see defaults that are assigned in the class body.
+# Each field writes its own `= None`, which type checkers need to see.
 Opt = Annotated[
     _T | None,
     BeforeValidator(_reject_json_null),
@@ -57,9 +55,7 @@ ClientTurnId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")]
 
 
 def _whole_number_to_int(value: object) -> object:
-    # JSON does not tell `1` from `1.0` or `1e0`, and neither do JSON Schema's
-    # integer type and a JavaScript reader (CONTRACT.md §2.4). Strict mode
-    # would refuse the float, so a whole one becomes the int it stands for.
+    # JSON does not tell 1 from 1.0 (CONTRACT.md §2.4), but strict mode does.
     if isinstance(value, float) and value.is_integer():
         return int(value)
     return value
@@ -116,10 +112,8 @@ Each part has at most 15 digits, so a JavaScript reader holds it exactly.
 
 
 def _check_json_numbers(value: _T) -> _T:
-    # Pydantic validates JSON input to `JsonValue` without looking at numbers,
-    # so `NaN`, `Infinity` and an overflowing `1e400` would pass and later be
-    # written as null. A loop, not recursion, so deep values cannot exhaust
-    # the stack.
+    # Pydantic lets NaN and an overflowing 1e400 through. A loop, because deep
+    # values would exhaust the stack.
     pending: list[object] = [value]
     while pending:
         item = pending.pop()
@@ -135,9 +129,7 @@ def _check_json_numbers(value: _T) -> _T:
             and item == int(item)
             and abs(item) > MAX_SAFE_INTEGER
         ):
-            # A whole number, written `5`, `5.0` or `5e0`, is an integer to a
-            # JSON Schema validator and to JavaScript; beyond 2^53 - 1 a
-            # JavaScript reader no longer holds it exactly.
+            # JavaScript cannot hold a larger one exactly.
             raise ValueError("a whole JSON number must be within 2^53 - 1")
     return value
 
@@ -151,9 +143,7 @@ JsonObject = Annotated[dict[str, JsonValue], AfterValidator(_check_json_numbers)
 TURN_TEXT_MAX_CHARS: Final = 4000
 """The longest typed text a turn may carry, in code points."""
 
-# Each regex engine that reads the schema (Rust in Pydantic, ECMAScript in Ajv,
-# Python `re` in jsonschema) defines `\s` differently, so the whitespace set is
-# spelled out: Unicode White_Space plus U+FEFF.
+# Regex engines disagree on `\s`: Unicode White_Space plus U+FEFF.
 _NOT_ONLY_WHITESPACE: Final = (
     r"[^\t\n\u000B\f\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F"
     r"\u3000\uFEFF]"
@@ -173,16 +163,10 @@ TurnText = Annotated[
 
 
 class WireModel(BaseModel):
-    """Base of every wire model, in both directions.
+    """Base of every wire model: closed, strict, immutable, camelCase on the wire.
 
-    Models are closed (unknown fields are rejected), strict about JSON types,
-    use camelCase on the wire and snake_case in Python, and are immutable. An
-    integer field still takes a whole number written `5.0`, as JSON Schema
-    does (`WholeNumber`).
-
-    JSON input is wire input: `model_validate_json` accepts only the wire
-    names, so it rejects a snake_case key exactly as the published schema
-    does. Python code builds models with the snake_case names.
+    `model_validate_json` accepts only the wire names; Python code builds models with
+    the snake_case names.
     """
 
     model_config = ConfigDict(
@@ -198,9 +182,7 @@ class WireModel(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _require_literals_in_json(cls, data: object, info: ValidationInfo) -> object:
-        # A literal field such as `type` has a default so Python code need not
-        # repeat it, but the schema lists it as required; wire JSON must
-        # carry it too, or the model would accept what the schema rejects.
+        # The schema requires literal fields such as `type`, despite their default.
         if info.mode == "json":
             cls._check_literals_present(data)
         return data
@@ -233,24 +215,10 @@ class WireModel(BaseModel):
     ) -> Self:
         """Parse wire JSON, accepting only the camelCase wire names by default.
 
-        Args:
-            json_data: The JSON text.
-            strict: Overrides the model's strict mode.
-            extra: Overrides the model's handling of unknown fields.
-            context: Extra context passed to validators.
-            by_alias: Whether wire names are accepted. Defaults to True.
-            by_name: Whether Python field names are accepted. Defaults to
-                False, unless `by_alias` is False.
-
-        Returns:
-            The validated model.
-
         Raises:
             pydantic.ValidationError: If the JSON is not a valid instance.
         """
-        # The config accepts field names so Python code can build models with
-        # keyword arguments; on the wire they would break the strict-request
-        # rule, so JSON parsing turns them off unless the caller asks.
+        # The config accepts field names for Python callers; the wire must not.
         if by_name is None:
             by_name = by_alias is False
         return super().model_validate_json(

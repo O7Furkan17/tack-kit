@@ -38,11 +38,9 @@ function read(path: string): string {
   return readFileSync(join(fixturesDir, path), 'utf8');
 }
 
-// The fixtures hold the timeline of CONTRACT.md §5.9; `keys` and
-// `clientTurns` are conveniences of this implementation.
+// `keys` and `clientTurns` are not part of the contract (CONTRACT.md §5.9).
 function contractView(timeline: Timeline): unknown {
   const { items, turns, openRunId, archived, cursor } = timeline;
-  // `keys` must always describe `items`, whatever the log did.
   expect(timeline.keys).toStrictEqual(items.map(itemKey));
   return {
     items,
@@ -70,7 +68,6 @@ describe('valid logs', () => {
       for (const { afterSeq, timeline } of checkpoints) {
         for (; applied < afterSeq; applied += 1) {
           const outcome = builder.apply(records[applied]);
-          // A server-written log never trips a reader rule.
           expect(outcome.result, `seq ${String(applied + 1)}`).toBe('applied');
           expect(outcome.reported, `seq ${String(applied + 1)}`).toBe(false);
         }

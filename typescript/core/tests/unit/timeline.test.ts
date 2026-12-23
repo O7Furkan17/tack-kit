@@ -43,7 +43,6 @@ describe('snapshots', () => {
     expect(after.items[0]).toBe(before.items[0]);
     expect(after.items[1]).not.toBe(before.items[1]);
     expect(after.items[1]).toMatchObject({ text: 'Hello' });
-    // A list keyed by `keys` does not re-render while only text streams.
     expect(after.keys).toBe(before.keys);
     expect(after.turns).toBe(before.turns);
   });
@@ -101,7 +100,6 @@ describe('createTimelineStore', () => {
       archived: false,
       cursor: 0,
     });
-    // The old cursor is gone, so seq 1 is applied, not dropped as a duplicate.
     expect(store.apply(records[0]).result).toBe('applied');
   });
 
@@ -207,8 +205,6 @@ describe('turn lookups', () => {
         name: 'tack-kit.turn_queued',
         value: {
           turnId: 't3',
-          // An unknown source is read as a server turn, but its
-          // clientTurnId still matches the tab that sent it (§1.4).
           info: { source: 'voice', clientTurnId: 'k3' },
         },
       },
@@ -226,7 +222,7 @@ describe('turn lookups', () => {
     builder.apply(textTurnRecords()[0]);
     const { turns, clientTurns } = builder.snapshot();
 
-    // Ids are arbitrary strings, and these two exist on Object.prototype.
+    // These exist on Object.prototype.
     const ids = ['constructor', 'toString'];
     expect(turns.t1).toBe('running');
     expect(ids.map((id) => turns[id])).toStrictEqual([undefined, undefined]);
@@ -291,7 +287,6 @@ describe('steered turns', () => {
       builder.apply({ seq: index + 1, event: { ...event, timestamp: TIME } })
         .result;
     const results = events.slice(0, 6).map(apply);
-    // The run's end closes the steered turn's user message, still open.
     expect(builder.snapshot().items[0]).toMatchObject({
       kind: 'message',
       id: 'u2',

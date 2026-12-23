@@ -1,8 +1,6 @@
 """The AG-UI events tack-kit emits, and the record that carries them."""
 
-# Subclasses narrow the base field that leads the JSON object to a literal
-# discriminator. Pyright treats model fields as mutable and so rejects the
-# narrowing, but wire models are frozen.
+# Pyright rejects narrowing a mutable field, but wire models are frozen.
 # pyright: reportIncompatibleVariableOverride=false
 
 import json
@@ -28,25 +26,15 @@ from tack_kit.contract.wire import (
 
 
 class BaseEvent(WireModel):
-    """Fields every event carries.
+    """Fields every event carries."""
 
-    Attributes:
-        type: The event type; each event narrows it to one value.
-        timestamp: When the server appended the event. Informational only:
-            order comes from `seq`.
-    """
-
-    # Declared first so `type` is the first JSON key; subclasses narrow it.
+    # First, so that `type` is the first JSON key.
     type: str
     timestamp: Ms
 
 
 class RunStartedMeta(WireModel):
-    """The `metadata` of `RUN_STARTED`.
-
-    Attributes:
-        tack_kit: What started the run, under the key `"tack-kit"`.
-    """
+    """The `metadata` of `RUN_STARTED`."""
 
     tack_kit: RunInfo = Field(
         validation_alias="tack-kit", serialization_alias="tack-kit"
@@ -54,21 +42,13 @@ class RunStartedMeta(WireModel):
 
 
 class RunErrorInfo(WireModel):
-    """The tack-kit part of a `RUN_ERROR`'s metadata.
-
-    Attributes:
-        retryable: Whether a new turn with the same input may succeed.
-    """
+    """The tack-kit part of a `RUN_ERROR`'s metadata."""
 
     retryable: bool
 
 
 class RunErrorMeta(WireModel):
-    """The `metadata` of `RUN_ERROR`.
-
-    Attributes:
-        tack_kit: The tack-kit error details, under the key `"tack-kit"`.
-    """
+    """The `metadata` of `RUN_ERROR`."""
 
     tack_kit: RunErrorInfo = Field(
         validation_alias="tack-kit", serialization_alias="tack-kit"
@@ -76,24 +56,13 @@ class RunErrorMeta(WireModel):
 
 
 class RunOutcome(WireModel):
-    """Why a run ended without failing.
-
-    Attributes:
-        type: `"success"`, or `"cancelled"` after a cancel or an archive.
-    """
+    """Why a run ended without failing."""
 
     type: Literal["success", "cancelled"]
 
 
 class RunStarted(BaseEvent):
-    """A turn starts. The first event of every turn.
-
-    Attributes:
-        type: Always `"RUN_STARTED"`.
-        thread_id: The conversation id.
-        run_id: The turn id.
-        metadata: What started the turn.
-    """
+    """A turn starts. The first event of every turn."""
 
     type: Literal["RUN_STARTED"] = "RUN_STARTED"
     thread_id: Id
@@ -102,14 +71,7 @@ class RunStarted(BaseEvent):
 
 
 class RunFinished(BaseEvent):
-    """A turn ends normally or after a cancel.
-
-    Attributes:
-        type: Always `"RUN_FINISHED"`.
-        thread_id: The conversation id.
-        run_id: The turn id.
-        outcome: Why the turn ended.
-    """
+    """A turn ends normally or after a cancel."""
 
     type: Literal["RUN_FINISHED"] = "RUN_FINISHED"
     thread_id: Id
@@ -118,14 +80,7 @@ class RunFinished(BaseEvent):
 
 
 class RunError(BaseEvent):
-    """A turn fails. Closes the open run, which it does not name.
-
-    Attributes:
-        type: Always `"RUN_ERROR"`.
-        code: A machine-readable error code.
-        message: A message that is safe to show users.
-        metadata: Whether a retry may succeed.
-    """
+    """A turn fails. Closes the open run, which it does not name."""
 
     type: Literal["RUN_ERROR"] = "RUN_ERROR"
     code: Code
@@ -144,13 +99,7 @@ MessageRole = TypeAliasType(
 
 
 class TextMessageStart(BaseEvent):
-    """User text is recorded, or the assistant starts a reply.
-
-    Attributes:
-        type: Always `"TEXT_MESSAGE_START"`.
-        message_id: The message id.
-        role: Who the message is from.
-    """
+    """User text is recorded, or the assistant starts a reply."""
 
     type: Literal["TEXT_MESSAGE_START"] = "TEXT_MESSAGE_START"
     message_id: Id
@@ -158,13 +107,7 @@ class TextMessageStart(BaseEvent):
 
 
 class TextMessageContent(BaseEvent):
-    """Text to append to an open message.
-
-    Attributes:
-        type: Always `"TEXT_MESSAGE_CONTENT"`.
-        message_id: The message id.
-        delta: The text to append, at least one character.
-    """
+    """Text to append to an open message."""
 
     type: Literal["TEXT_MESSAGE_CONTENT"] = "TEXT_MESSAGE_CONTENT"
     message_id: Id
@@ -172,26 +115,14 @@ class TextMessageContent(BaseEvent):
 
 
 class TextMessageEnd(BaseEvent):
-    """A text message is closed.
-
-    Attributes:
-        type: Always `"TEXT_MESSAGE_END"`.
-        message_id: The message id.
-    """
+    """A text message is closed."""
 
     type: Literal["TEXT_MESSAGE_END"] = "TEXT_MESSAGE_END"
     message_id: Id
 
 
 class ToolCallStart(BaseEvent):
-    """A tool with a status label starts.
-
-    Attributes:
-        type: Always `"TOOL_CALL_START"`.
-        tool_call_id: The tool call id.
-        tool_call_name: The human status label, never the internal tool name.
-        parent_message_id: The assistant message the call belongs to.
-    """
+    """A tool with a status label starts."""
 
     type: Literal["TOOL_CALL_START"] = "TOOL_CALL_START"
     tool_call_id: Id
@@ -200,26 +131,14 @@ class ToolCallStart(BaseEvent):
 
 
 class ToolCallEnd(BaseEvent):
-    """A tool call finished, successfully or not.
-
-    Attributes:
-        type: Always `"TOOL_CALL_END"`.
-        tool_call_id: The tool call id.
-    """
+    """A tool call finished, successfully or not."""
 
     type: Literal["TOOL_CALL_END"] = "TOOL_CALL_END"
     tool_call_id: Id
 
 
 class ToolCallResult(BaseEvent):
-    """Closes a tool call for AG-UI consumers without revealing its result.
-
-    Attributes:
-        type: Always `"TOOL_CALL_RESULT"`.
-        message_id: A fresh message id for the tool result.
-        tool_call_id: The tool call id.
-        content: Always the empty string.
-    """
+    """Closes a tool call for AG-UI consumers without revealing its result."""
 
     type: Literal["TOOL_CALL_RESULT"] = "TOOL_CALL_RESULT"
     message_id: Id
@@ -228,14 +147,7 @@ class ToolCallResult(BaseEvent):
 
 
 class ActivitySnapshot(BaseEvent):
-    """A card opens, is answered or expires. Every change is a full snapshot.
-
-    Attributes:
-        type: Always `"ACTIVITY_SNAPSHOT"`.
-        message_id: The card id.
-        activity_type: The card kind.
-        content: The card's state, actions and data.
-    """
+    """A card opens, is answered or expires. Every change is a full snapshot."""
 
     type: Literal["ACTIVITY_SNAPSHOT"] = "ACTIVITY_SNAPSHOT"
     message_id: Id
@@ -244,21 +156,14 @@ class ActivitySnapshot(BaseEvent):
 
     @model_validator(mode="after")
     def _check_kind(self) -> Self:
-        # The schema's `not` keyword is not part of validation, so the model
-        # checks the reserved prefix itself.
+        # The schema's `not` keyword is not part of validation.
         if self.activity_type.startswith(RESERVED_CUSTOM_PREFIX):
             raise ValueError("the tack-kit. card kind prefix is reserved")
         return self
 
 
 class Custom(BaseEvent):
-    """An app event, or a `tack-kit.*` library notice.
-
-    Attributes:
-        type: Always `"CUSTOM"`.
-        name: A dotted, prefixed name. The `tack-kit.` prefix is reserved.
-        value: Any JSON value. Library notices carry their typed value.
-    """
+    """An app event, or a `tack-kit.*` library notice."""
 
     type: Literal["CUSTOM"] = "CUSTOM"
     name: Annotated[
@@ -266,9 +171,7 @@ class Custom(BaseEvent):
         Field(
             max_length=128,
             pattern=r"^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9_-]*)+$",
-            # Refuses a reserved name this version does not define, so the
-            # schema rejects what the validator below rejects. Validation does
-            # not read these extra keywords.
+            # The schema's form of the validator below; validation ignores it.
             json_schema_extra={
                 "not": {
                     "pattern": r"^tack-kit\.",
@@ -281,16 +184,13 @@ class Custom(BaseEvent):
 
     @model_validator(mode="after")
     def _check_library_value(self) -> Self:
-        # Writers are strict: a reserved name must be one this version defines
-        # and its value must match the typed shape readers decode it with.
         if not self.name.startswith(RESERVED_CUSTOM_PREFIX):
             return self
         value_model = LIBRARY_CUSTOM_VALUES.get(self.name)
         if value_model is None:
             raise ValueError("unknown tack-kit CUSTOM name")
         try:
-            # Validated as JSON so the value obeys the same rules as on the
-            # wire: camelCase keys only and no null for optional fields.
+            # Validated as JSON, so the wire rules apply.
             value_model.model_validate_json(json.dumps(self.value))
         except ValidationError:
             raise ValueError(f"value does not match {self.name}") from None
@@ -321,12 +221,7 @@ ChatEvent = TypeAliasType(
 
 
 class EventRecord(WireModel):
-    """One entry of a conversation's event log.
-
-    Attributes:
-        seq: The record's position in the log: starts at 1, no gaps.
-        event: The AG-UI event.
-    """
+    """One entry of a conversation's event log."""
 
     seq: Annotated[int, Field(ge=1, le=MAX_SAFE_INTEGER), WholeNumber]
     event: ChatEvent

@@ -8,7 +8,6 @@ function record(seq: number, event: Record<string, unknown>): unknown {
   return { seq, event: { ...event, timestamp: TIME } };
 }
 
-/** A log of `messages` finished messages, then one message streaming `deltas` deltas. */
 function log(messages: number, deltas: number): unknown[] {
   const records: unknown[] = [];
   const push = (event: Record<string, unknown>): void => {
@@ -50,7 +49,7 @@ function streamingCost(messages: number, deltas: number): number {
     const start = performance.now();
     for (let i = streamed; i < records.length; i += 1) {
       builder.apply(records[i]);
-      // Reading the snapshot every 50 deltas stands in for a UI frame.
+      // Stands in for a UI frame.
       if (i % 50 === 0) builder.snapshot();
     }
     best = Math.min(best, performance.now() - start);
@@ -59,8 +58,7 @@ function streamingCost(messages: number, deltas: number): number {
 }
 
 describe('streaming cost', () => {
-  // Ratios rather than absolute times keep the test stable on slow machines
-  // while still catching work that grows with the conversation or the text.
+  // Ratios keep the test stable on slow machines.
   it('does not grow with the length of the conversation', () => {
     const short = streamingCost(100, 5_000);
     const long = streamingCost(10_000, 5_000);

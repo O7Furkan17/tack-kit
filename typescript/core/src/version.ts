@@ -5,17 +5,13 @@ export interface ContractVersion {
   readonly patch: number;
 }
 
-// At most 15 digits per part, so `Number` holds each part exactly and two
-// different versions never parse to the same numbers (CONTRACT.md §1.3).
+// At most 15 digits per part, so `Number` is exact (CONTRACT.md §1.3).
 const VERSION =
   /^(0|[1-9][0-9]{0,14})\.(0|[1-9][0-9]{0,14})\.(0|[1-9][0-9]{0,14})$/;
 
 /**
- * Parses a contract version string (CONTRACT.md §1.3).
- *
- * @param version - A string such as `0.1.0`.
- * @returns The parsed version, or undefined when the string is malformed,
- *   including a part longer than 15 digits.
+ * Parses a MAJOR.MINOR.PATCH string; undefined when malformed (CONTRACT.md
+ * §1.3).
  */
 export function parseContractVersion(
   version: string,
@@ -31,12 +27,8 @@ export function parseContractVersion(
 }
 
 /**
- * Tells whether two contract versions are compatible (CONTRACT.md §1.4): while
- * the contract is 0.x they must share MAJOR.MINOR, from 1.0.0 on only MAJOR.
- *
- * @param a - One version string.
- * @param b - The other version string.
- * @returns False when either string is malformed or they are incompatible.
+ * Tells whether two versions share MAJOR.MINOR below 1.0.0, or MAJOR from there
+ * on (CONTRACT.md §1.4).
  */
 export function isCompatibleContract(a: string, b: string): boolean {
   const left = parseContractVersion(a);

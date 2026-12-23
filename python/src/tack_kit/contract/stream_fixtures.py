@@ -1,10 +1,4 @@
-"""Hand-written SSE framing fixtures for stream readers (CONTRACT.md §8.3).
-
-Each fixture is the text of an SSE response, cut into chunks where a network
-might cut it, and the frames a reader must find in it. The expectations are
-data written by hand, so a reader is checked against the contract, not
-against its own output.
-"""
+"""Hand-written SSE framing fixtures for stream readers (CONTRACT.md §8.3)."""
 
 import json
 from dataclasses import dataclass
@@ -13,8 +7,7 @@ from typing import Final
 STREAM_SUFFIX: Final = ".json"
 """File suffix of a stream fixture."""
 
-# Built with chr() so this file holds no invisible character and no escape
-# that an editor could turn into one.
+# chr() keeps the invisible character out of this file.
 _BOM: Final = chr(0xFEFF)
 _NUL: Final = chr(0)
 
@@ -35,14 +28,7 @@ _END: Final = '{"type":"TEXT_MESSAGE_END","timestamp":1764000000200,"messageId":
 
 @dataclass(frozen=True)
 class Frame:
-    """One frame a reader finds in a stream.
-
-    Attributes:
-        data: The frame's data, with several `data:` lines joined by LF.
-        frame_id: The value of the frame's own `id:` line, None when the frame
-            has none. An `id:` line that contains NUL is ignored.
-        seq: The record's `seq`, or None when the frame is a protocol error.
-    """
+    """One frame a reader finds; a `seq` of None is a protocol error."""
 
     data: str
     frame_id: str | None
@@ -51,13 +37,7 @@ class Frame:
 
 @dataclass(frozen=True)
 class StreamFixture:
-    """The text of an SSE response and the frames it holds.
-
-    Attributes:
-        description: The rules the fixture shows.
-        chunks: The response text, in the pieces a reader receives.
-        frames: The frames a reader finds, in order.
-    """
+    """The text of an SSE response, cut into chunks, and the frames it holds."""
 
     description: str
     chunks: tuple[str, ...]
@@ -209,15 +189,7 @@ STREAMS: Final[dict[str, StreamFixture]] = {
 
 
 def render_stream(fixture: StreamFixture) -> str:
-    """Render one stream fixture as it is committed.
-
-    Args:
-        fixture: The fixture to render.
-
-    Returns:
-        The JSON text of the fixture file. Characters outside ASCII are
-        written as escapes, so the file holds no invisible character.
-    """
+    """Render one stream fixture as it is committed."""
     body = {
         "description": fixture.description,
         "chunks": list(fixture.chunks),

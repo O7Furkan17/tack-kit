@@ -27,8 +27,6 @@ def _wire_models(value: object) -> Iterator[WireModel]:
 
 
 def _cases() -> list[Any]:
-    # Every literal field with a default, in every model the valid fixtures
-    # use, once per model and field.
     cases: dict[tuple[str, str], Any] = {}
     for path in sorted((CONTRACT_DIR / "fixtures/valid").glob(f"*{VALID_SUFFIX}")):
         for line in path.read_text(encoding="utf-8").splitlines():

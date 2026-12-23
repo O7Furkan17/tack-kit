@@ -1,8 +1,6 @@
 """Card content: the `content` of an `ACTIVITY_SNAPSHOT`."""
 
-# Subclasses narrow the base field that leads the JSON object to a literal
-# discriminator. Pyright treats model fields as mutable and so rejects the
-# narrowing, but wire models are frozen.
+# Pyright rejects narrowing a mutable field, but wire models are frozen.
 # pyright: reportIncompatibleVariableOverride=false
 
 from typing import Annotated, Final, Literal, Self
@@ -28,13 +26,7 @@ CardActionRole = TypeAliasType(
 
 
 class CardAction(WireModel):
-    """One button on a card.
-
-    Attributes:
-        id: The action id, unique within the card.
-        label: The button text.
-        role: What choosing this action means.
-    """
+    """One button on a card."""
 
     id: ActionId
     label: Annotated[str, Field(min_length=1, max_length=80)]
@@ -53,8 +45,7 @@ _AT_MOST_ONE_DISMISS: Final[JsonDict] = {
 
 
 class _CardBase(WireModel):
-    # Declared before the other fields so `state` is the first JSON key; the
-    # subclasses narrow it to their literal.
+    # First, so that `state` is the first JSON key.
     state: str
     actions: Annotated[
         list[CardAction],
@@ -64,9 +55,7 @@ class _CardBase(WireModel):
 
     @model_validator(mode="after")
     def _check_actions(self) -> Self:
-        # JSON Schema cannot compare items by one property, so only the model
-        # checks that ids are unique. The dismiss rule is in the schema too,
-        # but validation does not read the schema's extra keywords.
+        # JSON Schema cannot check that ids are unique.
         ids = [action.id for action in self.actions]
         if len(ids) != len(set(ids)):
             raise ValueError("action ids must be unique within a card")
@@ -76,27 +65,13 @@ class _CardBase(WireModel):
 
 
 class OpenCard(_CardBase):
-    """A card waiting for an answer.
-
-    Attributes:
-        state: The discriminator, always `"open"`.
-        actions: The choices, 1 to 8.
-        data: Kind-specific data, opaque to the contract.
-    """
+    """A card waiting for an answer."""
 
     state: Literal["open"] = "open"
 
 
 class AnsweredCard(_CardBase):
-    """A card the user answered.
-
-    Attributes:
-        state: The discriminator, always `"answered"`.
-        actions: The choices, unchanged from the open snapshot.
-        data: Kind-specific data, unchanged from the open snapshot.
-        action: The id of the chosen action; one of `actions`.
-        summary: The server's one-line description of the outcome.
-    """
+    """A card the user answered."""
 
     state: Literal["answered"] = "answered"
     action: ActionId
@@ -110,13 +85,7 @@ class AnsweredCard(_CardBase):
 
 
 class ExpiredCard(_CardBase):
-    """A card replaced by a newer card of the same kind.
-
-    Attributes:
-        state: The discriminator, always `"expired"`.
-        actions: The choices, unchanged from the open snapshot.
-        data: Kind-specific data, unchanged from the open snapshot.
-    """
+    """A card replaced by a newer card of the same kind."""
 
     state: Literal["expired"] = "expired"
 

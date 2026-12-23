@@ -11,7 +11,7 @@ from tack_kit.contract.stream_fixtures import STREAM_SUFFIX
 STREAM_DIR = Path(__file__).resolve().parents[3] / "contract" / "fixtures" / "stream"
 STREAM_FILES = sorted(STREAM_DIR.glob(f"*{STREAM_SUFFIX}"))
 
-# CONTRACT.md §8.3: the id of a record frame is a seq in plain decimal digits.
+# CONTRACT.md §8.3.
 SEQ_ID = re.compile(r"[1-9][0-9]{0,15}")
 SEQ_MAX = 2**53 - 1
 
@@ -41,14 +41,11 @@ def test_record_frames_carry_contract_events(path: Path) -> None:
     assert fixture["description"]
     assert fixture["chunks"]
     for frame in fixture["frames"]:
-        # The expected seq is the frame's own id when that id is a seq, and
-        # null when it is not: a protocol error.
+        # Null means a protocol error.
         assert frame["seq"] == _seq(frame.get("id")), frame
         event = _event(frame["data"])
         if event is None:
             continue
-        # Every frame whose data parses as JSON carries an event the models
-        # accept in JSON mode, as a reader receives it. A frame without a seq
-        # is validated with a stand-in seq of 1.
+        # A frame without a seq is validated with 1.
         record = {"seq": frame["seq"] or 1, "event": event}
         EventRecord.model_validate_json(json.dumps(record))

@@ -8,7 +8,7 @@ from tack_kit.contract.wire import MAX_SAFE_INTEGER
 from tack_kit.log.sanitize import sanitize, split_text
 from tack_kit.log.serialize import event_json, record_json
 
-RECORD_MAX_BYTES = 65_536  # CONTRACT.md §2.7: one serialized record
+RECORD_MAX_BYTES = 65_536  # CONTRACT.md §2.7
 
 HIGH = chr(0xD83D)
 LOW = chr(0xDE00)
@@ -34,7 +34,7 @@ def test_sanitize_strips_nul_and_replaces_unpaired_surrogates(
 
 
 def _escaped_size(text: str) -> int:
-    # The bytes the text takes inside a JSON string, as the log writes it.
+    # Without the quotes.
     return len(to_json(text)) - 2
 
 
@@ -47,7 +47,6 @@ def _escaped_size(text: str) -> int:
         GRIN * 20_000,
         "\x01" * 400,
         "\x01" * 12_000,
-        # The last control character and the first character after them.
         "\x1f" * 400,
         " " * 2_000,
         "\b\f\r\t" * 500,
@@ -63,8 +62,7 @@ def test_split_text_keeps_each_part_within_the_budget(text: str) -> None:
 
     assert "".join(parts) == text
     assert all(part and _escaped_size(part) <= budget for part in parts)
-    # Each part is as long as the budget allows: one more code point from
-    # the next part would not fit.
+    # One more code point would not fit.
     for part, following in itertools.pairwise(parts):
         assert _escaped_size(part + following[0]) > budget
 
@@ -76,8 +74,7 @@ def test_split_text_refuses_a_budget_one_code_point_could_exceed() -> None:
 
 
 def _record_size(delta: str) -> int:
-    # The largest envelope a delta can have: the longest message id and the
-    # largest seq and timestamp.
+    # The largest envelope a delta can have.
     event = TextMessageContent(
         timestamp=MAX_SAFE_INTEGER, message_id="m" * 128, delta=delta
     )
@@ -85,7 +82,6 @@ def _record_size(delta: str) -> int:
 
 
 def test_a_split_delta_fits_in_one_record_at_worst() -> None:
-    # A one-byte delta shows the envelope's size.
     envelope = _record_size("a") - 1
     text = ('\x01"\\' + GRIN + "a") * 30_000
 

@@ -8,7 +8,7 @@ from tack_kit.clock import ManualClock, SystemClock
 
 
 async def _woken(task: Awaitable[object]) -> None:
-    # A sleeper that is never woken fails the test instead of hanging it.
+    # Fail instead of hanging.
     await asyncio.wait_for(task, 1)
 
 
@@ -122,8 +122,7 @@ async def test_a_cancelled_sleeper_is_forgotten_at_once() -> None:
 
 
 async def test_a_sleeper_woken_then_set_back_sleeps_on() -> None:
-    # The clock is set past the deadline and back before the sleeper runs;
-    # like the system clock, it returns only once the time reads the deadline.
+    # Set past the deadline and back before the sleeper runs.
     clock = ManualClock(1_000)
     woke: list[int] = []
     task = asyncio.create_task(_sleeper(clock, 1_010, woke))
@@ -157,8 +156,7 @@ def test_the_system_clock_reads_unix_milliseconds() -> None:
 async def test_the_system_clock_sleeps_again_while_the_wall_clock_is_behind(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The wall clock reads 1 000, then 1 010 after the first wait, as if it
-    # had been set back; only the third reading reaches the deadline.
+    # As if the wall clock had been set back during the first wait.
     readings = iter([1_000, 1_010, 1_020])
     monkeypatch.setattr(time, "time_ns", lambda: next(readings) * 1_000_000)
 

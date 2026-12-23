@@ -11,16 +11,15 @@ export type FlushScheduler = (flush: () => void) => void;
 /** Options of {@link createTimelineStore}. */
 export interface TimelineStoreOptions {
   /**
-   * When to publish a new snapshot after records arrive. Defaults to the next
-   * microtask, so a burst applied in one task, such as a replayed page,
-   * publishes once. A UI binding can pass an animation-frame scheduler.
+   * When to publish after records arrive. Defaults to the next microtask, so a
+   * burst publishes once.
    */
   readonly schedule?: FlushScheduler;
 }
 
 /**
- * A timeline with subscriptions, shaped for `useSyncExternalStore` and
- * similar bindings.
+ * A timeline with subscriptions, shaped for `useSyncExternalStore` and similar
+ * bindings.
  */
 export interface TimelineStore {
   /** Decodes and applies one raw record. */
@@ -28,8 +27,7 @@ export interface TimelineStore {
   /** Applies one decoded record. */
   applyDecoded(record: DecodedRecord): ApplyOutcome;
   /**
-   * The last published snapshot. It changes only when subscribers are
-   * notified, so a render never sees a state its subscription has not.
+   * The last published snapshot. It changes only when subscribers are notified.
    */
   getSnapshot(): Timeline;
   /** Publishes pending changes now instead of waiting for the scheduler. */
@@ -46,9 +44,6 @@ const nextMicrotask: FlushScheduler = (flush) => {
 
 /**
  * Creates a timeline store that coalesces changes into one publish per burst.
- *
- * @param options - How to schedule publishes.
- * @returns A new store with an empty timeline.
  */
 export function createTimelineStore(
   options: TimelineStoreOptions = {},
@@ -68,7 +63,6 @@ export function createTimelineStore(
   };
 
   const changed = (outcome: ApplyOutcome): ApplyOutcome => {
-    // Duplicates and gaps leave the timeline as it was.
     if (outcome.result === 'duplicate' || outcome.result === 'gap') {
       return outcome;
     }

@@ -1,7 +1,4 @@
-// Measures @tack-kit/core against its performance budgets. Run it with
-// `pnpm bench`, which builds the package first. CI does not run it: absolute
-// times depend on the machine, so CI checks growth ratios instead
-// (typescript/core/tests/unit/performance.test.ts).
+// Measures @tack-kit/core against its budgets; run it with `pnpm bench`.
 
 import { performance } from 'node:perf_hooks';
 import process from 'node:process';
@@ -79,7 +76,7 @@ const replayMs = best(10, () => {
 
 const history = conversation('h', 5_000, 3);
 const live = conversation('l', 1, 10_000, history.length + 1);
-// The live turn's first five records open its run and its reply.
+// The records that open the live run and its reply.
 const opening = live.slice(0, 5);
 const deltas = live.slice(5, -2);
 const deltaUs = best(10, () => {
@@ -95,8 +92,6 @@ const deltaUs = best(10, () => {
   return ((performance.now() - start) * 1000) / deltas.length;
 });
 
-// A snapshot after a change copies the item list once, so this cost grows
-// with the conversation; a UI reads one snapshot per frame, not per record.
 const snapshotUs = best(10, () => {
   const builder = new TimelineBuilder();
   for (const record of [...history, ...opening]) builder.apply(record);

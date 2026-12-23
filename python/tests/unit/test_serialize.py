@@ -7,8 +7,7 @@ from tack_kit.log.serialize import compact_size
 @pytest.mark.parametrize(
     ("value", "size"),
     [
-        # CONTRACT.md §2.5: the parsed value written compact, every character
-        # as itself except `"`, `\` and the controls.
+        # CONTRACT.md §2.5.
         ("\u00e9", 4),
         ("/", 3),
         ("\n", 4),

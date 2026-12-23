@@ -74,12 +74,9 @@ export type TimelineItem =
   MessageItem | ToolItem | CardItem | IntentItem | ErrorItem | PendingItem;
 
 /**
- * What a reader derives from a log, as an immutable snapshot: the model of
- * CONTRACT.md §5.9 plus `keys` and `clientTurns`, which are conveniences of
- * this package and not part of the contract. Unchanged items keep their object
- * identity from one snapshot to the next, and `keys` keeps its identity while
- * only item contents change. `turns` and `clientTurns` have no prototype, so
- * `turns[id]` is safe for any id.
+ * What a reader derives from a log, as an immutable snapshot (CONTRACT.md
+ * §5.9). Unchanged items keep their identity. `turns` and `clientTurns` have no
+ * prototype, so any id is a safe key.
  */
 export interface Timeline {
   /** The rows, in order of their first record, pending turns last. */
@@ -104,25 +101,17 @@ export type ApplyResult =
 
 /** The outcome of applying one record. */
 export interface ApplyOutcome {
-  /** How the record changed the timeline. */
   readonly result: ApplyResult;
   /** Whether the client should report `invalid_event` (§2.6, §5.7). */
   readonly reported: boolean;
   /** Whether the app's event callback should receive the event (§1.4). */
   readonly app: boolean;
-  /** The decoded record. */
   readonly record: DecodedRecord;
   /** Why the record was skipped, invalid or reported, for logs. */
   readonly issue?: string;
 }
 
-/**
- * Returns a key that identifies an item across snapshots, for example as a
- * React key.
- *
- * @param item - A timeline item.
- * @returns A key unique within one timeline.
- */
+/** Returns a key that is stable across snapshots, for example a React key. */
 export function itemKey(item: TimelineItem): string {
   switch (item.kind) {
     case 'message':
@@ -149,11 +138,8 @@ function reportedApply(issue: string): Effect {
 type ToolPhase = 'running' | 'ended' | 'resulted';
 
 /**
- * Builds a timeline from a conversation log, one record at a time.
- *
- * State is mutable inside and published as immutable snapshots, so applying a
- * text delta costs one small object, and a burst of records costs one
- * snapshot when it is read.
+ * Builds a timeline from a log, one record at a time, and publishes immutable
+ * snapshots.
  */
 export class TimelineBuilder {
   private cursor = 0;
@@ -175,8 +161,8 @@ export class TimelineBuilder {
   /** The turns steered into the open run (§5.2). */
   private readonly runSteered = new Set<string>();
   /**
-   * The user message the last record announced for a steered turn. Only the
-   * next record can start it (CONTRACT.md §5.7).
+   * The user message announced for a steered turn; only the next record can
+   * start it (CONTRACT.md §5.7).
    */
   private announced:
     { readonly messageId: string; readonly turnId: string } | undefined;
@@ -199,23 +185,12 @@ export class TimelineBuilder {
     new Map<string, string>(),
   );
 
-  /**
-   * Decodes and applies one raw record.
-   *
-   * @param record - A parsed record, `{seq, event}`.
-   * @returns What the reader did with it.
-   */
+  /** Decodes and applies one raw record. */
   apply(record: unknown): ApplyOutcome {
     return this.applyDecoded(decodeRecord(record));
   }
 
-  /**
-   * Applies one decoded record, following the receive algorithm of
-   * CONTRACT.md §8.6 and the reader rules of §5.7.
-   *
-   * @param record - A record from `decodeRecord` or `decodeEvent`.
-   * @returns What the reader did with it.
-   */
+  /** Applies one decoded record (CONTRACT.md §5.7, §8.6). */
   applyDecoded(record: DecodedRecord): ApplyOutcome {
     const { seq } = record;
     if (seq === undefined) {
@@ -247,8 +222,7 @@ export class TimelineBuilder {
           issue: record.reason,
         };
       case 'unknown':
-        // An unknown type is never the archive run's terminal event, so after
-        // the archive notice it always breaks the last-record rule (§5.7).
+        // After the archive notice, an unknown type breaks the last-record rule (§5.7).
         return this.archived
           ? {
               record,
@@ -279,12 +253,8 @@ export class TimelineBuilder {
   }
 
   /**
-   * Returns the current timeline. The same object is returned until a record
-   * is applied. The first call after a change copies the item list once, so
-   * its cost grows with the number of items; read it once per frame, not once
-   * per record.
-   *
-   * @returns An immutable snapshot.
+   * Returns the current timeline. The first call after a change copies the item
+   * list, so read it once per frame.
    */
   snapshot(): Timeline {
     if (this.snapshotCache !== undefined) return this.snapshotCache;
@@ -445,8 +415,7 @@ export class TimelineBuilder {
       this.closeRun('failed');
       effect = reportedApply('a run was already open');
     }
-    // Items opened while no run was open belong to no run, so no terminal
-    // event closes them; a new run does (CONTRACT.md §5.7).
+    // Items opened outside a run are closed by the next one (CONTRACT.md §5.7).
     this.closeOpenItems(() => true);
     const info = event.metadata['tack-kit'];
     this.openRunId = event.runId;
@@ -498,9 +467,8 @@ export class TimelineBuilder {
       return skipped('messageId bound to another kind');
     const key = `card:${event.messageId}`;
     const view = cardView(event.content);
-    // CONTRACT.md §5.6 rule 22: only an acceptance's `answered` snapshot may
-    // land inside an open message. A newer writer may allow an unknown state
-    // there, so §5.7 applies it without a report.
+    // Only an `answered` or unknown state may land inside an open message
+    // (CONTRACT.md §5.6 rule 22, §5.7).
     const misplaced =
       this.openMessages > 0 &&
       (event.content.state === 'open' || event.content.state === 'expired');
@@ -517,15 +485,14 @@ export class TimelineBuilder {
         }),
         false,
       );
-      // An unknown state is an open-set fallback (§1.4), not a broken rule.
+      // An unknown state is not a broken rule (§1.4).
       if (isFinalCard(event.content))
         return reportedApply('first snapshot is not open');
       return misplaced ? reportedApply('card inside an open message') : APPLIED;
     }
     const item = this.get(key) as CardItem;
     if (isFinalCard(item.content)) return skipped('card is in a final state');
-    // The kind picks the renderer and the shape of `data`; content of another
-    // kind would be drawn by the wrong renderer (§5.7).
+    // Another kind would be drawn by the wrong renderer (§5.7).
     if (event.activityType !== item.activityType)
       return skipped('card kind changed');
     this.replace(key, { ...item, view, content: event.content });
@@ -558,7 +525,7 @@ export class TimelineBuilder {
           return APPLIED;
         }
         if (this.openRunId === undefined) {
-          // §5.7: the turn joined no run.
+          // The turn joined no run (§5.7).
           this.setTurn(turnId, 'cancelled');
           return reportedApply('steered while no run is open');
         }
@@ -572,26 +539,22 @@ export class TimelineBuilder {
         const { turnId } = notice.value;
         if (this.turns.get(turnId) !== 'queued')
           return skipped('turn is not queued');
-        // The pending turns keep their positions until their run starts or
-        // they join one (§7.5).
+        // Pending turns keep their place until they start or join a run (§7.5).
         return APPLIED;
       }
       case 'tack-kit.conversation_archived':
-        // The first notice fixes which run's terminal event is expected; a
-        // later one must not move it (§5.7).
+        // The first notice fixes which run must end (§5.7).
         if (this.archived) return skipped('conversation already archived');
         this.archived = true;
         this.archiveRunId = this.openRunId;
-        // CONTRACT.md §5.4 rule 13: the archive closes every item first.
+        // The archive closes every item first (CONTRACT.md §5.4 rule 13).
         if (this.openItems.size === 0) return APPLIED;
-        // Items opened outside a run wait for the next RUN_STARTED, and none
-        // follows an archive, so the notice closes them itself (§5.7).
+        // No RUN_STARTED follows an archive to close these (§5.7).
         if (this.openRunId === undefined) this.closeOpenItems(() => true);
         return reportedApply('archive notice while items are open');
       case undefined:
-        // CONTRACT.md §5.6 rule 22: app events stay outside open messages. A
-        // library name this version lacks may be one a later patch writes
-        // there (§5.7), so only an app name is reported.
+        // Only an app name is reported: an unknown library name may be a newer one
+        // (CONTRACT.md §5.6 rule 22, §5.7).
         return this.openMessages > 0 && !name.startsWith('tack-kit.')
           ? reportedApply('CUSTOM inside an open message')
           : APPLIED;
@@ -684,8 +647,7 @@ export class TimelineBuilder {
   }
 }
 
-// A record without a prototype, so a lookup by any id, `constructor` and
-// `toString` included, finds only what the log put there.
+// No prototype, so ids such as `constructor` are safe keys.
 function bareRecord<V>(entries: ReadonlyMap<string, V>): Record<string, V> {
   const record = Object.create(null) as Record<string, V>;
   for (const [key, value] of entries) record[key] = value;
@@ -697,7 +659,7 @@ function pendingItem(
   info: DecodedRunInfo,
   text: string | undefined,
 ): PendingItem | undefined {
-  // A queued card answer draws nothing: the card already shows the answer.
+  // A queued card answer draws nothing: the card already shows it.
   if (info.source === 'text') {
     return {
       kind: 'pending',

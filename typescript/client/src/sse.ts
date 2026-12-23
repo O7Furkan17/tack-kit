@@ -3,8 +3,7 @@ export interface SseFrame {
   /** The frame's data; several `data:` lines are joined with a line feed. */
   readonly data: string;
   /**
-   * The value of the frame's own `id:` line. Unlike a browser's
-   * `lastEventId`, it is never carried over from an earlier frame
+   * The frame's own `id:` line, never carried over from an earlier frame
    * (CONTRACT.md §8.3).
    */
   readonly id?: string;
@@ -15,13 +14,8 @@ export interface SseFrame {
 /** An incremental parser for the text of an SSE response. */
 export interface SseParser {
   /**
-   * Takes the next piece of the response text and reports every frame it
-   * completes. A piece can end anywhere, even between a CR and its LF.
-   *
-   * @param chunk - The next piece of text.
-   * @returns False once a line, or the data of one frame, is longer than
-   *   262 144 characters. The parser then drops that frame and ignores the
-   *   rest of the response, so the caller should close it (CONTRACT.md §8.3).
+   * Parses the next piece of text, which may end anywhere. Returns false once a
+   * line or frame is too long; the caller should then close the response.
    */
   feed(chunk: string): boolean;
 }
@@ -36,18 +30,11 @@ const FRAME_MAX_CHARS = 262_144;
 const SEQ = /^[1-9][0-9]{0,15}$/;
 
 /**
- * Creates a parser that follows the WHATWG event stream rules: lines end
- * with CR, LF or CRLF, a leading byte order mark is dropped, comment lines
- * and unknown fields are ignored, and a blank line completes a frame unless
- * the frame has no data. `retry:` lines are ignored, because the contract
- * fixes the reconnect delays (CONTRACT.md §8.7).
- *
- * @param onFrame - Called with each completed frame, in order.
- * @returns A parser for one response.
+ * Creates a parser for the WHATWG event stream rules. It ignores `retry:` lines
+ * (CONTRACT.md §8.7).
  */
 export function createSseParser(onFrame: (frame: SseFrame) => void): SseParser {
-  // The start of a line whose end has not arrived. Only new text is scanned:
-  // reading a character of a growing string copies all of it each time.
+  // The unfinished line. Only new text is scanned, so the cost stays linear.
   let rest = '';
   let dataChars = 0;
   let broken = false;
@@ -71,8 +58,7 @@ export function createSseParser(onFrame: (frame: SseFrame) => void): SseParser {
     event = undefined;
   };
 
-  // Checked on whole and on unfinished lines alike, so the outcome does not
-  // depend on how the response was cut into pieces.
+  // Checked on unfinished lines too, so chunking does not change the outcome.
   const isTooLong = (line: string): boolean => {
     if (dataChars + line.length <= FRAME_MAX_CHARS) return false;
     broken = true;
@@ -86,18 +72,16 @@ export function createSseParser(onFrame: (frame: SseFrame) => void): SseParser {
       dispatch();
       return;
     }
-    // A comment line starts with a colon, so its field name is empty and it
-    // falls through below like any unknown field.
+    // A comment line has an empty field name and is ignored like an unknown field.
     const colon = line.indexOf(':');
     const field = colon === -1 ? line : line.slice(0, colon);
     let value = colon === -1 ? '' : line.slice(colon + 1);
     if (value.charCodeAt(0) === SPACE) value = value.slice(1);
     if (field === 'data') {
       data.push(value);
-      // The line feed that joins it to the next line counts too.
+      // Counts the line feed that joins it to the next line.
       dataChars += value.length + 1;
     } else if (field === 'event') event = value;
-    // The rules ignore an id that contains NUL.
     else if (field === 'id' && !value.includes(NUL)) id = value;
   };
 
@@ -111,7 +95,7 @@ export function createSseParser(onFrame: (frame: SseFrame) => void): SseParser {
         if (text.charCodeAt(0) === BYTE_ORDER_MARK) text = text.slice(1);
       }
       if (skipLineFeed) {
-        // The last piece ended with CR; an LF here belongs to that line end.
+        // The LF of a CRLF split between two pieces.
         skipLineFeed = false;
         if (text.charCodeAt(0) === LF) text = text.slice(1);
       }
@@ -136,23 +120,14 @@ export function createSseParser(onFrame: (frame: SseFrame) => void): SseParser {
 }
 
 /**
- * Tells whether a frame carries a record. A frame with an event name other
- * than `message` does not, and readers ignore it (CONTRACT.md §8.3).
- *
- * @param frame - A frame from {@link createSseParser}.
- * @returns False when the frame must be ignored.
+ * Tells whether a frame carries a record; readers ignore other frames
+ * (CONTRACT.md §8.3).
  */
 export function isRecordFrame(frame: SseFrame): boolean {
   return frame.event === undefined || frame.event === 'message';
 }
 
-/**
- * Reads the `seq` of a record frame from its `id:` line.
- *
- * @param frame - A frame from {@link createSseParser}.
- * @returns The `seq`, or undefined when the frame has no id or the id is not
- *   an integer from 1 to 2^53 - 1 in decimal digits. That is a protocol error.
- */
+/** Reads the `seq` from a frame's `id:` line. Undefined is a protocol error. */
 export function frameSeq(frame: SseFrame): number | undefined {
   if (frame.id === undefined || !SEQ.test(frame.id)) return undefined;
   const seq = Number(frame.id);

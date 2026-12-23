@@ -18,8 +18,7 @@ def _load(path: Path) -> dict[str, Any]:
 
 
 def _settings(fixture: dict[str, Any]) -> Settings:
-    # A fixture keys its limits as /health publishes them; Settings takes the
-    # Python names of the same fields.
+    # Fixtures use the wire names of /health.
     given: dict[str, Any] = fixture.get("settings") or {}
     limits: dict[str, int] = given.get("limits") or {}
     names = {field.alias: name for name, field in Limits.model_fields.items()}

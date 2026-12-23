@@ -58,7 +58,6 @@ def fixture_lines(path: Path) -> list[str]:
     return path.read_text(encoding="utf-8").splitlines()
 
 
-# Typed as the protocol, whose methods the jsonschema stubs annotate fully.
 AG_UI_EVENT: Validator = Draft202012Validator(
     _load(CONTRACT_DIR / "vendor/ag-ui/schema.json")
 )
@@ -122,8 +121,7 @@ def _finish_with(outcome: str) -> Callable[[_Log], None]:
     return edit
 
 
-# Each breaks one rule-13 check of the walker in a valid archive log, so the
-# check is shown to fail; the valid logs only show that it passes.
+# Each breaks one rule-13 check in a valid archive log.
 BROKEN_ARCHIVES = {
     "dequeue-out-of-order": (
         "archive-while-busy",
@@ -196,7 +194,6 @@ def _stamp(seqs: range, timestamp: int) -> Callable[[_Log], None]:
 
 
 def reorder(seqs: range, order: list[int]) -> Callable[[_Log], None]:
-    # Puts the events of `seqs` in the given order of their seq numbers.
     def edit(log: _Log) -> None:
         events = {seq: log[seq - 1]["event"] for seq in seqs}
         for seq, source in zip(seqs, order, strict=True):
@@ -260,7 +257,7 @@ def _queued_intent(seq: int) -> Callable[[_Log], None]:
 _RUN_STARTED_AT = 1_764_000_000_100
 _STEERED_AT = 1_764_000_000_700
 
-# Each breaks one walker rule in a valid log, so the rule is shown to fail.
+# Each breaks one walker rule in a valid log.
 BROKEN_STREAMS = {
     "parent-is-a-user-message": (
         "tool-call-overlap",
@@ -436,10 +433,9 @@ def test_stream_check_refuses_a_broken_log(case: str) -> None:
         check_stream(records)
 
 
-# Each writes items together with the terminal event, closing them in an order
-# rule 17 forbids for items that were open when the append began.
+# Rule 17 orders only the items open before the append.
 TERMINAL_APPENDS_WITH_WHOLE_ITEMS = {
-    # x2 closes before x1 and the message before x1; none was open before.
+    # None was open before the append.
     "tools-and-message-opened-in-the-append": (
         "tool-call-overlap",
         _chain(
@@ -447,7 +443,7 @@ TERMINAL_APPENDS_WITH_WHOLE_ITEMS = {
             _stamp(range(5, 17), _RUN_STARTED_AT + 100),
         ),
     ),
-    # A whole message comes before the closing of x1, which was open before.
+    # Only x1 was open before the append.
     "message-opened-in-the-append": (
         "intent-chip",
         _chain(
@@ -455,9 +451,7 @@ TERMINAL_APPENDS_WITH_WHOLE_ITEMS = {
             _stamp(range(3, 9), _RUN_STARTED_AT + 200),
         ),
     ),
-    # The handler closes a1, then steers t2 and answers it, in the append
-    # that ends its run: steering cancels nothing, so rule 11 does
-    # not order it before the closing.
+    # Steering cancels nothing, so rule 11 does not order it.
     "steered-after-a-closing": (
         "steered-run-cancelled",
         _stamp(range(9, 18), _STEERED_AT + 300),
@@ -475,8 +469,7 @@ def test_stream_check_orders_only_the_items_open_before_the_terminal_append(
 
 
 def test_stream_check_parts_appends_that_share_a_timestamp() -> None:
-    # The handler ends the message in its own append; the cancel append then
-    # closes the tool call at the same clock reading (§2.4 allows it).
+    # Two appends may share a timestamp (§2.4).
     records = broken_log("cancel-mid-message", reorder(range(9, 12), [11, 9, 10]))
 
     check_stream(records, append_starts={10})
@@ -489,8 +482,7 @@ def test_invalid_fixture_is_rejected(path: Path) -> None:
 
     with pytest.raises(ValidationError):
         EventRecord.model_validate_json(json.dumps(record))
-    # A record the schema accepts must break only the validator-only rule it
-    # names, so the schema verdict is checked in both directions.
+    # Checks the schema verdict in both directions.
     assert CONTRACT_RECORD.is_valid(record) is not fixture["rejectedBySchema"]
 
 
@@ -505,15 +497,8 @@ def test_spec_example_is_the_text_turn_fixture() -> None:
     )
 
 
-# Stream rules ----------------------------------------------------------------
-#
-# The AG-UI schema checks single events and leaves ordering to the consumer, so
-# this walker checks the grammar and the numbered rules of CONTRACT.md §5 that
-# a log shows on its own. A server stamps every record of one append with the
-# same timestamp (§2.4), and the fixtures also stamp each append later than the
-# one before, which is how the walker tells appends apart. A server log may
-# give two appends one timestamp, so a caller that knows where its appends
-# start passes them to the walker.
+# Walks a log by CONTRACT.md §5. Fixtures stamp each append later than the last;
+# a server may not (§2.4), so a caller can name the append starts.
 
 _LIBRARY_ERRORS = frozenset({"turn_failed", "turn_lost", "turn_timeout"})
 
@@ -527,24 +512,23 @@ class _Card:
 @dataclass
 class _Stream:
     records: list[EventRecord]
-    # The seqs where an append is known to start, besides timestamp changes.
     append_starts: frozenset[int] = frozenset()
     thread_id: str | None = None
     open_run: str | None = None
     started: set[str] = field(default_factory=set[str])
     dequeued: set[str] = field(default_factory=set[str])
     queue: list[TurnQueuedValue] = field(default_factory=list[TurnQueuedValue])
-    # The queued turns a send now named, in queue order (§7.5).
+    # CONTRACT.md §7.5.
     sent: list[str] = field(default_factory=list[str])
     open_message: TextMessageStart | None = None
     open_tools: set[str] = field(default_factory=set[str])
     tool_ids: set[str] = field(default_factory=set[str])
-    # The index of each tool call's TOOL_CALL_START, for rule 17's order.
+    # Rule 17.
     tool_starts: dict[str, int] = field(default_factory=dict[str, int])
     run_started_at: int | None = None
-    # The open run's duration, from its RunInfo (§4.1), in ms.
+    # In ms (§4.1).
     run_max_ms: int = 0
-    # Text messages, tool results and cards share one id space (§2.3).
+    # Messages, tool results and cards share one id space (§2.3).
     message_ids: set[str] = field(default_factory=set[str])
     cards: dict[str, _Card] = field(default_factory=dict[str, _Card])
 
@@ -568,8 +552,7 @@ def _dequeued(event: Custom) -> TurnDequeuedValue:
 def _same_append(
     stream: _Stream, first: EventRecord, second: EventRecord | None
 ) -> bool:
-    # Records of one append share a timestamp (§2.4); a known append start
-    # between them parts records that share one too.
+    # CONTRACT.md §2.4.
     if second is None or second.event.timestamp != first.event.timestamp:
         return False
     low, high = sorted((first.seq, second.seq))
@@ -577,7 +560,7 @@ def _same_append(
 
 
 def _start_of_append(stream: _Stream, index: int) -> list[EventRecord]:
-    # The records written before `index` in the same append, in log order.
+    # The records of the append before `index`.
     start = index
     while start > 0 and _same_append(
         stream, stream.records[index], stream.records[start - 1]
@@ -587,7 +570,7 @@ def _start_of_append(stream: _Stream, index: int) -> list[EventRecord]:
 
 
 def _rest_of_append(stream: _Stream, index: int) -> list[EventRecord]:
-    # The records written after `index` in the same append.
+    # The records of the append after `index`.
     end = index + 1
     while end < len(stream.records) and _same_append(
         stream, stream.records[index], stream.records[end]
@@ -600,18 +583,6 @@ def check_stream(
     records: list[EventRecord],
     append_starts: Collection[int] = (),
 ) -> None:
-    """Check one log against the grammar and the rules a log shows (§5).
-
-    An append ends wherever the timestamp changes. Two appends may share a
-    timestamp (§2.4), so a caller that knows where appends start passes them.
-
-    Args:
-        records: The log, in `seq` order.
-        append_starts: The seq of each record known to start an append.
-
-    Raises:
-        pytest.fail.Exception: When the log breaks the grammar or a rule of §5.
-    """
     stream = _Stream(records, append_starts=frozenset(append_starts))
     for index, record in enumerate(records):
         previous = stream.at(index - 1)
@@ -622,8 +593,7 @@ def check_stream(
                 "timestamp decreases",
             )
             if isinstance(previous.event, ToolCallEnd):
-                # Rule 15: the result immediately follows the end; rule 3:
-                # both are one append.
+                # Rules 3 and 15.
                 _require(
                     isinstance(record.event, ToolCallResult)
                     and record.event.tool_call_id == previous.event.tool_call_id,
@@ -636,7 +606,7 @@ def check_stream(
                     "TOOL_CALL_END and TOOL_CALL_RESULT are not one append",
                 )
         if not isinstance(record.event, RunStarted):
-            # Rule 4: every event lies inside a run.
+            # Rule 4.
             _require(stream.open_run is not None, record, "event outside a run")
         _check_event(stream, index)
     assert stream.open_run is not None or not stream.queue, "queued turns left"
@@ -651,7 +621,7 @@ def _check_event(stream: _Stream, index: int) -> None:
         case RunFinished() | RunError():
             _check_terminal(stream, index, event)
         case TextMessageStart():
-            # Rule 14: text messages never overlap one another.
+            # Rule 14.
             _require(stream.open_message is None, record, "messages overlap")
             _require(event.message_id not in stream.message_ids, record, "id reused")
             if event.role == "user":
@@ -666,8 +636,7 @@ def _check_event(stream: _Stream, index: int) -> None:
         case ToolCallStart():
             _require(event.tool_call_id not in stream.tool_ids, record, "id reused")
             if event.parent_message_id is not None:
-                # Rule 16: the parent is the assistant message open at
-                # TOOL_CALL_START.
+                # Rule 16.
                 _require(
                     stream.open_message is not None
                     and stream.open_message.message_id == event.parent_message_id
@@ -684,7 +653,7 @@ def _check_event(stream: _Stream, index: int) -> None:
             )
             stream.open_tools.remove(event.tool_call_id)
         case ToolCallResult():
-            # Rule 15, from the result's side: it never stands alone.
+            # Rule 15.
             previous = stream.at(index - 1)
             _require(
                 previous is not None
@@ -704,7 +673,7 @@ def _check_event(stream: _Stream, index: int) -> None:
 def _check_run_started(stream: _Stream, index: int, event: RunStarted) -> None:
     record = stream.records[index]
     info = event.metadata.tack_kit
-    # Rule 5: runs never nest or overlap.
+    # Rule 5.
     _require(stream.open_run is None, record, "a run is already open")
     _require(
         event.run_id not in stream.started | stream.dequeued,
@@ -716,20 +685,19 @@ def _check_run_started(stream: _Stream, index: int, event: RunStarted) -> None:
     _require(event.thread_id == stream.thread_id, record, "another thread")
     queued = [value.turn_id for value in stream.queue]
     head: TurnQueuedValue | None = None
-    # §7.5: turns sent now start ahead of everything else, together.
+    # CONTRACT.md §7.5.
     _require(
         not stream.sent or event.run_id == stream.sent[0],
         record,
         "the next run is the sent turns'",
     )
     if event.run_id in queued:
-        # Rule 6: queued turns start first in, first out, as announced.
+        # Rule 6.
         head = stream.queue.pop(0)
         _require(head.turn_id == event.run_id, record, "queue order broken")
         _require(head.info == info, record, "RunInfo differs from turn_queued")
         joining = stream.sent[1:]
         stream.sent = []
-        # Each other sent turn joins the run right after its input.
         for n, turn_id in enumerate(joining):
             notice = stream.at(index + 4 + 4 * n)
             _require(
@@ -740,16 +708,14 @@ def _check_run_started(stream: _Stream, index: int, event: RunStarted) -> None:
                 "the sent turns join the run in the append that starts it",
             )
     else:
-        # Rule 8: only server runs wait without a notice. A user turn accepted
-        # while turns were queued would have been queued itself.
+        # Rule 8.
         _require(
             info.source == "server" or not queued,
             record,
             "an unannounced user turn starts while turns are queued",
         )
         if isinstance(info, CardSource):
-            # §5.2: a card turn accepted while no run was open has the
-            # answered snapshot as its input.
+            # CONTRACT.md §5.2.
             following = stream.at(index + 1)
             _require(
                 following is not None
@@ -769,9 +735,7 @@ def _check_run_started(stream: _Stream, index: int, event: RunStarted) -> None:
 
 
 def _check_user_text(stream: _Stream, index: int, text: str | None = None) -> None:
-    # A user message is the input of a text turn: START, one CONTENT and END in
-    # the RUN_STARTED append, right after it, or right after the notice that
-    # steers the turn into the open run (§5.2).
+    # CONTRACT.md §5.2.
     run_started = stream.records[index - 1]
     anchor = run_started.event
     first = stream.at(index)
@@ -816,7 +780,6 @@ def _is_dequeue(record: EventRecord) -> bool:
 
 
 def _steered_turn(record: EventRecord) -> str | None:
-    # The turn a steered turn's notice names; None for any other record.
     if _steered_id(record) is None:
         return None
     assert isinstance(record.event, Custom)
@@ -824,7 +787,6 @@ def _steered_turn(record: EventRecord) -> str | None:
 
 
 def _steered_id(record: EventRecord) -> str | None:
-    # The user message a steered turn's notice names; None for any other record.
     if not (isinstance(record.event, Custom) and record.event.name == TURN_DEQUEUED):
         return None
     value = _dequeued(record.event)
@@ -836,12 +798,10 @@ def _check_terminal(stream: _Stream, index: int, event: RunFinished | RunError) 
     if isinstance(event, RunFinished):
         _require(event.run_id == stream.open_run, record, "ends another run")
         _require(event.thread_id == stream.thread_id, record, "another thread")
-    # Rule 17: every item is closed before the terminal event, the tool calls
-    # in the order they started, then the message.
+    # Rule 17.
     _require(stream.open_message is None, record, "message left open")
     _require(not stream.open_tools, record, "tool call left open")
-    # The order applies to items open when the append began: a handler may
-    # write whole items together with its terminal event (rule 7).
+    # Rule 7.
     append = _start_of_append(stream, index)
     messages_opened = {
         earlier.event.message_id
@@ -889,10 +849,7 @@ def _check_terminal(stream: _Stream, index: int, event: RunFinished | RunError) 
         record,
         "a tool call is closed after the message",
     )
-    # Rule 11: a cancel of a queued turn that meets due recovery writes its
-    # turn_dequeued before recovery's closing records.
-    # True for a turn_dequeued, False for a closing record; every True must
-    # come first.
+    # Rule 11: a cancel's turn_dequeued comes before recovery's closing records.
     dequeue_flags = [
         isinstance(earlier.event, Custom)
         for earlier in closing
@@ -904,8 +861,7 @@ def _check_terminal(stream: _Stream, index: int, event: RunFinished | RunError) 
         record,
         "the terminal append closes an item before it dequeues a turn",
     )
-    # Rule 11, from the other end: recovery that is due comes before an
-    # acceptance, so no turn is queued ahead of a terminal event in its append.
+    # Rule 11.
     _require(
         not any(
             isinstance(earlier.event, Custom) and earlier.event.name == TURN_QUEUED
@@ -916,25 +872,24 @@ def _check_terminal(stream: _Stream, index: int, event: RunFinished | RunError) 
     )
     if isinstance(event, RunError):
         if event.code in _LIBRARY_ERRORS:
-            # §9.3: the library's codes are always written retryable.
+            # CONTRACT.md §9.3.
             _require(
                 event.metadata is not None and event.metadata.tack_kit.retryable,
                 record,
                 "a library RUN_ERROR code is always retryable",
             )
         if event.code == "turn_timeout":
-            # §2.4: the duration starts at RUN_STARTED and must exceed the
-            # run's maxSeconds.
+            # CONTRACT.md §2.4.
             assert stream.run_started_at is not None
             _require(
                 event.timestamp - stream.run_started_at > stream.run_max_ms,
                 record,
                 "turn_timeout within maxSeconds of RUN_STARTED",
             )
-    # Rule 7: exactly one terminal event; the run is closed from here on.
+    # Rule 7: the run is closed from here on.
     stream.open_run = None
     if stream.queue:
-        # Rule 6: the next queued turn starts in the terminal event's append.
+        # Rule 6.
         following = stream.at(index + 1)
         _require(
             following is not None
@@ -950,13 +905,13 @@ def _check_card(stream: _Stream, index: int, event: ActivitySnapshot) -> None:
     content = event.content
     card = stream.cards.get(event.message_id)
     if isinstance(content, OpenCard):
-        # Rules 19-21: a card opens once, with its first snapshot.
+        # Rules 19-21.
         _require(
             event.message_id not in stream.message_ids,
             record,
             "an open snapshot must be the card's first",
         )
-        # Rule 20: one open card per kind.
+        # Rule 20.
         _require(
             all(
                 other.kind != event.activity_type or other.state != "open"
@@ -965,19 +920,18 @@ def _check_card(stream: _Stream, index: int, event: ActivitySnapshot) -> None:
             record,
             f"another {event.activity_type} card is open",
         )
-        # Rule 22: an open card is never written inside a message.
+        # Rule 22.
         _require(stream.open_message is None, record, "card inside a message")
         stream.message_ids.add(event.message_id)
         stream.cards[event.message_id] = _Card(event.activity_type, "open")
         return
-    # Rule 21: a final state follows exactly one open snapshot.
+    # Rule 21.
     if card is None or card.state != "open":
         pytest.fail(f"seq {record.seq}: snapshot for a card that is not open")
     _require(card.kind == event.activity_type, record, "card kind changed")
     card.state = content.state
     if isinstance(content, ExpiredCard):
-        # Rule 20: a card expires only when a newer card of its kind opens, in
-        # the same append.
+        # Rule 20.
         following = stream.at(index + 1)
         _require(
             following is not None
@@ -989,8 +943,7 @@ def _check_card(stream: _Stream, index: int, event: ActivitySnapshot) -> None:
             "expiry without a newer card of the same kind",
         )
         return
-    # §5.2: an answered snapshot is written only at acceptance, right after
-    # the RUN_STARTED or the turn_queued of the answer.
+    # CONTRACT.md §5.2.
     previous = stream.records[index - 1]
     info: RunInfo | None = None
     if isinstance(previous.event, RunStarted):
@@ -1031,8 +984,7 @@ def _check_custom(stream: _Stream, index: int, event: Custom) -> None:
     if event.name == TURN_DEQUEUED:
         value = _dequeued(event)
         if value.reason == "steered":
-            # §5.2: the open run takes the queue's head, a text turn, while no
-            # message is open; the turn's text follows as a user message.
+            # CONTRACT.md §5.2.
             head = stream.queue[0] if stream.queue else None
             _require(stream.open_message is None, record, "steered inside a message")
             _require(
@@ -1045,8 +997,7 @@ def _check_custom(stream: _Stream, index: int, event: Custom) -> None:
             assert head is not None
             _check_user_text(stream, index + 1, head.text)
         if value.reason == "archived":
-            # Rule 13: an archive dequeues every queued turn, oldest first, in
-            # the append that writes conversation_archived.
+            # Rule 13.
             _require(
                 bool(stream.queue) and stream.queue[0].turn_id == value.turn_id,
                 record,
@@ -1072,9 +1023,7 @@ def _check_custom(stream: _Stream, index: int, event: Custom) -> None:
         stream.dequeued.add(value.turn_id)
         return
     if event.name == TURN_SENT_NOW:
-        # §7.5: every queued user turn through the named one goes out
-        # together. Only text turns can, and the request decides on the log
-        # as it stands, so the notice opens its append.
+        # CONTRACT.md §7.5.
         turn_id = TurnSentNowValue.model_validate(event.value).turn_id
         queued = [other.turn_id for other in stream.queue]
         _require(
@@ -1094,11 +1043,10 @@ def _check_custom(stream: _Stream, index: int, event: Custom) -> None:
         )
         stream.sent = queued[: queued.index(turn_id) + 1]
         return
-    # Rule 22: inside a text message only the queue notices may appear.
+    # Rule 22.
     _require(stream.open_message is None, record, "CUSTOM inside a message")
     if event.name == CONVERSATION_ARCHIVED:
-        # Rule 13: the queue is empty, the items are closed, and only the
-        # RUN_FINISHED of the same append follows.
+        # Rule 13.
         _require(not stream.queue, record, "turns still queued at archive")
         _require(not stream.open_tools, record, "tool call open at archive")
         following = stream.at(index + 1)
@@ -1120,7 +1068,7 @@ def _check_custom(stream: _Stream, index: int, event: Custom) -> None:
             record,
             "the archive append dequeues a turn for another reason",
         )
-        # Rule 13: (1) the dequeues, then (2) the closing records.
+        # Rule 13.
         kinds = [
             isinstance(earlier.event, Custom) and earlier.event.name == TURN_DEQUEUED
             for earlier in _start_of_append(stream, index)
@@ -1130,8 +1078,7 @@ def _check_custom(stream: _Stream, index: int, event: Custom) -> None:
             record,
             "the archive append closes an item before it dequeues a turn",
         )
-        # Rule 13: with no run open, the archive writes its own server run,
-        # which succeeds; an archive that closes a running turn cancels it.
+        # Rule 13.
         previous = stream.at(index - 1)
         idle = (
             previous is not None

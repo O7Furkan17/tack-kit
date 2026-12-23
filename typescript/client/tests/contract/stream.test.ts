@@ -31,8 +31,6 @@ function load(name: string): StreamFixture {
   ) as StreamFixture;
 }
 
-// What a stream reader makes of a response: the frames it does not ignore,
-// each with the seq it takes from the frame's own id.
 function read(chunks: readonly string[]): StreamFixture['frames'] {
   const frames: SseFrame[] = [];
   const parser = createSseParser((frame) => {

@@ -67,8 +67,6 @@ def make(request: pytest.FixtureRequest) -> StoreFactory:
 
 
 class Driver:
-    """Sends kernel commands through a store, as the service will."""
-
     def __init__(self, store: Store, clock: ManualClock) -> None:
         self.store = store
         self.clock = clock
@@ -95,9 +93,6 @@ async def records(store: Store, conversation_id: str) -> list[EventRecord]:
         EventRecord.model_validate_json(record_json(r.seq, r.data))
         for r in page.records
     ]
-
-
-# Conversations ----------------------------------------------------------------
 
 
 async def test_a_new_conversation_starts_at_the_clock_with_an_empty_log(
@@ -247,9 +242,6 @@ async def test_a_title_changes_nothing_else(make: StoreFactory) -> None:
     assert await store.get_conversation(row.id, "u1") == replace(row, title="Trip plan")
 
 
-# Transactions -----------------------------------------------------------------
-
-
 async def test_an_append_is_stored_with_the_state_rows_and_projections(
     make: StoreFactory,
 ) -> None:
@@ -383,7 +375,7 @@ async def test_the_step_sees_the_rows_the_kernel_needs(make: StoreFactory) -> No
         await driver.do(row.id, Emit(running, (CardOpen("confirm", ACTIONS, {}),)))
     ).result
     waiting = turn_of(await driver.do(row.id, text("k2")))
-    turn_of(await driver.do(other.id, text("k3")))  # runs in another conversation
+    turn_of(await driver.do(other.id, text("k3")))
     done = turn_of(await driver.do(finished.id, text("k4")))
     await driver.do(finished.id, Finish(done))
     seen: list[View] = []
@@ -408,13 +400,11 @@ async def test_the_step_sees_the_rows_the_kernel_needs(make: StoreFactory) -> No
     assert set(view.turns) == {
         running,
         waiting,
-    }  # `done` belongs to another conversation
+    }
     assert set(view.cards) == {card.ids[0]}
     assert view.replayed is not None
     assert view.replayed.turn_id == running
-    assert (
-        view.active_turns == 3
-    )  # running and waiting here, one in `other`; `done` ended
+    assert view.active_turns == 3  # `done` ended; one runs in `other`
     assert view.state == (await store.get_conversation(row.id, "u1")).state  # type: ignore[union-attr]
 
 
@@ -539,8 +529,7 @@ async def test_status_rows_and_state_match_the_log_after_every_command(
 
 
 def plan_status(log: list[EventRecord], turn_id: str) -> str:
-    # The status the log gives a turn, read independently of the kernel.
-    # RUN_ERROR names no run: it ends the one RUN_STARTED opened last.
+    # Read independently of the kernel. RUN_ERROR ends the last run started.
     status, open_run = "queued", None
     for record in log:
         event = record.event
@@ -557,9 +546,6 @@ def plan_status(log: list[EventRecord], turn_id: str) -> str:
             if isinstance(value, dict) and value.get("turnId") == turn_id:
                 status = "running" if value.get("reason") == "steered" else "cancelled"
     return status
-
-
-# Reading ----------------------------------------------------------------------
 
 
 async def test_a_page_reads_after_a_cursor_up_to_a_limit(make: StoreFactory) -> None:
@@ -666,9 +652,6 @@ async def test_purge_removes_everything_of_one_conversation(make: StoreFactory) 
     assert list(await store.due_runs(START + 10**9, limit=10)) == [kept.id]
 
 
-# Waking followers -------------------------------------------------------------
-
-
 async def test_an_append_wakes_followers_and_an_empty_plan_does_not(
     make: StoreFactory,
 ) -> None:
@@ -722,9 +705,6 @@ async def test_a_negative_limit_is_refused_and_zero_reads_nothing(
         await store.list_conversations(
             "u1", scope=None, archived=False, after=None, limit=-1
         )
-
-
-# The view and active turns ---------------------------------------------------
 
 
 async def test_the_view_holds_the_turns_steered_into_the_open_run(

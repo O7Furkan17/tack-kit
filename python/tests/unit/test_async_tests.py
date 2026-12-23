@@ -6,8 +6,7 @@ CONFTEST = Path(__file__).resolve().parents[1] / "conftest.py"
 
 
 def test_an_async_test_runs_its_body(pytester: pytest.Pytester) -> None:
-    # Every async test in this suite relies on the conftest hook; a hook that
-    # skipped the body would let them all pass without running.
+    # A hook that skipped the body would let every async test pass.
     pytester.makeconftest(CONFTEST.read_text(encoding="utf-8"))
     pytester.makepyfile(
         """

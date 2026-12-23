@@ -45,7 +45,6 @@ function expectedTimeline(name: string): unknown {
   return checkpoints.at(-1)?.timeline;
 }
 
-// The part of a timeline the contract defines (CONTRACT.md §5.9).
 function view(timeline: Timeline): unknown {
   const { items, turns, openRunId, archived, cursor } = timeline;
   return {
@@ -163,8 +162,6 @@ describe('a recorded log read from the stream', () => {
     });
 
     if (expected.archived) {
-      // The server closes an archived conversation's stream; the session
-      // checks the pages once and stops instead of reconnecting.
       stream.close();
       await settle();
       server
@@ -189,7 +186,6 @@ describe('a gap in the stream', () => {
     await settle();
     const fill = server.take('GET', `${EVENTS}?after=1&limit=500`);
     expect(session.timeline.getSnapshot().cursor).toBe(1);
-    // A frame that arrives while the gap is open waits its turn.
     send(stream, [records[4]] as LogRecord[]);
     fill.respond(page(records.slice(1, 3), { hasMore: true, lastSeq: 5 }));
     await settle();
@@ -455,7 +451,6 @@ describe('reconnecting', () => {
       [1, false],
       [2, true],
       [3, true],
-      // The restored log is replayed up to its own end, then live again.
       [1, false],
       [2, false],
       [3, true],
@@ -481,7 +476,7 @@ describe('reconnecting', () => {
     };
 
     await refuse();
-    // The first reset is free: the server was restored, and nothing is wrong.
+    // The first reset is free: the server was restored.
     await reread();
     for (const delay of [1000, 3000, 10_000, 10_000]) {
       await refuse();
@@ -504,7 +499,6 @@ describe('reconnecting', () => {
     const session = open();
     session.start();
     await settle();
-    // The stream shows a gap and the events page refuses to fill it.
     const round = async (): Promise<void> => {
       const stream = server.take('GET', `${STREAM}?after=0`).stream();
       send(stream, [custom(1), custom(3)]);
@@ -548,7 +542,6 @@ describe('records for the app', () => {
       custom(4, 'acme.b'),
       custom(5, 'acme.c'),
     ];
-    // Only the id is known, so the session reads the conversation first.
     const session = open({}, 'c1');
     session.start();
     await settle();
@@ -804,7 +797,6 @@ describe('polling', () => {
       .take('GET', `${EVENTS}?after=0&limit=500`)
       .respond(page(records.slice(0, 5), { hasMore: true, lastSeq: 9 }));
     await settle();
-    // The server's own page limit is known by now.
     server
       .take('GET', `${EVENTS}?after=5&limit=200`)
       .respond(page(records.slice(5, 9)));
@@ -998,8 +990,7 @@ describe('a turn this tab sends', () => {
     server.take('POST', TURNS).respond(accepted('t1'));
     await sent;
     const [started] = records as [LogRecord];
-    // The run's start fails to decode, so its clientTurnId never reaches the
-    // timeline; its runId still names the turn the POST returned.
+    // This start fails to decode, but its runId still names the turn.
     send(stream, [{ seq: 1, event: { ...started.event, threadId: 5 } }]);
     await settle();
 
@@ -1031,7 +1022,7 @@ describe('a turn this tab sends', () => {
     server.take('POST', TURNS).respond(accepted('t1'));
     await sent;
     const [started] = records as [LogRecord];
-    // The turn's start is in the gap, so the early record proves nothing yet.
+    // The turn's start is still in the gap.
     stream.record(3, {
       type: 'RUN_FINISHED',
       timestamp: 1,
@@ -1146,7 +1137,6 @@ describe('retrying a failed turn', () => {
     await settle();
 
     expect(session.canRetry('t1')).toBe(true);
-    // The intent turn after it succeeded, and this session never sent it.
     expect(session.canRetry('t2')).toBe(false);
     const retried = session.retryTurn('t1');
     await settle();
@@ -1347,7 +1337,6 @@ describe('a log that starts over after cursor_ahead', () => {
     await settle();
     const answer = server.take('POST', '/conversations/c1/cards/card1/answer');
     const turn = server.take('POST', TURNS);
-    // The old log names t3, an id the restored server gives the turn again.
     stream.record(10, {
       type: 'RUN_FINISHED',
       timestamp: 1,
@@ -1511,8 +1500,7 @@ describe('a listener that throws', () => {
   it('keeps reconnecting when a state listener throws', async () => {
     const thrown: unknown[] = [];
     const schedule = globalThis.queueMicrotask;
-    // The session hands a listener's error to the runtime in a microtask;
-    // the test stands in for the runtime's error handler.
+    // Stands in for the runtime's error handler.
     const spy = vi
       .spyOn(globalThis, 'queueMicrotask')
       .mockImplementation((callback) => {
@@ -1584,8 +1572,7 @@ describe('a slow gap fill', () => {
 
     send(stream, [records[0], records[3]] as LogRecord[]);
     await settle();
-    // Each page answers within the request limit; together they take longer
-    // than the stream's idle limit.
+    // Together the pages take longer than the stream's idle limit.
     await advance(30_000);
     server
       .take('GET', `${EVENTS}?after=1&limit=500`)
@@ -1647,7 +1634,7 @@ describe('a session closed while requests are in flight', () => {
 
 describe('a request that never answers', () => {
   const records = log('text-turn');
-  // Stands in for a `fetch` that does not honour the abort signal.
+  // A `fetch` that ignores the abort signal.
   const deaf: typeof fetch = (input, init) =>
     server.fetch(input, { ...init, signal: null });
 
@@ -1790,7 +1777,6 @@ describe('after close', () => {
     await settle();
 
     expect(seen).toStrictEqual([1]);
-    // The only notice is the change to `closed` itself.
     expect(changed).toBe(1);
     expect(session.getState().connection).toBe('closed');
     expect(published).toBe(0);
@@ -1934,8 +1920,7 @@ describe('after close', () => {
       onEvent: ({ seq }) => seen.push(seq),
     });
     const stream = await attach(session);
-    // Leaves the assistant message open, so the app event inside it is
-    // both reported and handed to the app.
+    // Leaves the assistant message open.
     send(stream, records.slice(0, 5));
     await settle();
     stream.record(6, {
@@ -2190,7 +2175,6 @@ describe('small state rules', () => {
     server.take('GET', `${EVENTS}?after=0&limit=500`).respond(page([]));
     await settle();
 
-    // The turn is not in the log yet, so polling is active.
     await advance(1499);
     expect(server.pending).toStrictEqual([]);
     await advance(1);

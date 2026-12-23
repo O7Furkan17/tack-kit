@@ -10,7 +10,7 @@ T = TypeVar("T")
 
 
 async def _bounded(waiting: Awaitable[T]) -> T:
-    # A lost wake would otherwise hang the suite instead of failing it.
+    # Fail instead of hanging.
     return await asyncio.wait_for(waiting, 1)
 
 
@@ -107,7 +107,7 @@ async def test_a_woken_wait_drops_its_timer_and_its_entry_before_it_returns() ->
 
     async def wait_then_look() -> tuple[int, int, int]:
         result = await notifier.wait("c1", seen, START + 1000)
-        # Read before yielding to the loop: nothing may be left for later.
+        # Read before yielding to the loop.
         return result, clock.sleepers, len(notifier._waiters)  # pyright: ignore[reportPrivateUsage]
 
     looking = asyncio.create_task(wait_then_look())

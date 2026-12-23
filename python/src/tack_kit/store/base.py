@@ -1,9 +1,7 @@
 """What every store keeps and does, whatever holds the data.
 
-A store makes no decision about a conversation. It locks one conversation,
-loads the rows the kernel needs by the fixed rule of `view_keys`, calls the
-kernel's pure step and commits the plan whole (CONTRACT.md §2.4, §5). Every
-rule lives in the kernel, so a backend has no rule to get wrong.
+A store locks a conversation, loads the rows of `view_keys`, calls the kernel's
+pure step and commits the plan whole. Every rule lives in the kernel.
 """
 
 import json
@@ -40,17 +38,10 @@ class ConversationRow:
     """One conversation as its store holds it.
 
     Attributes:
-        id: The conversation's id.
-        caller_id: Who owns it. Only the owner sees it (§2.9 rule 3).
-        scope: Its scope.
-        context: The context it was created with.
-        title: Its title, once the server or the app set one.
-        created_at: When it was created (§2.4).
-        last_active_at: When its most recent user turn was accepted, or
-            `created_at` while none was (§2.4).
-        state: Its state after its last append.
-        open_run_seq: The `seq` of the open run's `RUN_STARTED`, if a run is
-            open.
+        caller_id: The owner, the only one who sees it (§2.9 rule 3).
+        last_active_at: When its latest user turn was accepted, else
+            `created_at` (§2.4).
+        open_run_seq: The `seq` of the open run's `RUN_STARTED`, if any.
     """
 
     id: str
@@ -69,13 +60,9 @@ class Need:
     """The rows a command names, loaded under the same lock as its state.
 
     Attributes:
-        turn_ids: The turns the command names.
-        card_ids: The cards the command names.
-        client_turn_id: The `clientTurnId` of an acceptance, to find a turn
-            the same request already created (§7.4).
-        count_active_for: The caller whose running and queued user turns,
-            across every conversation, the kernel counts for the per-caller
-            limit (§2.7). None when no count is needed.
+        client_turn_id: Finds a turn the same request already created (§7.4).
+        count_active_for: The caller whose active turns to count across every
+            conversation (§2.7); None when no count is needed.
     """
 
     turn_ids: tuple[str, ...] = ()
@@ -85,14 +72,7 @@ class Need:
 
     @staticmethod
     def of(cmd: Command) -> "Need":
-        """The rows a kernel command needs beyond its conversation's state.
-
-        Args:
-            cmd: The command.
-
-        Returns:
-            What to load for it.
-        """
+        """The rows a kernel command needs beyond its conversation's state."""
         match cmd:
             case Accept(caller_id=caller, info=info):
                 cards = (info.card_id,) if isinstance(info, CardSource) else ()
@@ -108,20 +88,10 @@ class Need:
 
 
 def view_keys(state: ConversationState, need: Need) -> tuple[list[str], list[str]]:
-    """The turns and cards a view holds, by the rule every store follows.
+    """The ids of the turns and cards a view holds, without repeats.
 
-    The open run's turn, the turns steered into it, every waiting turn and
-    the turns the command names; every open card and the cards it names.
-    Every backend loads the same rows, so the kernel decides the same way on
-    each.
-
-    Args:
-        state: The conversation's state.
-        need: What the command names.
-
-    Returns:
-        The turn ids and the card ids to load, without repeats. A named id
-        that does not exist is simply not found.
+    The open run's turn, the turns steered into it, every waiting turn, every open
+    card, and what the command names. A named id may not exist.
     """
     turns: list[str] = []
     if state.run is not None:
@@ -133,27 +103,12 @@ def view_keys(state: ConversationState, need: Need) -> tuple[list[str], list[str
 
 
 def is_active(row: TurnRow) -> bool:
-    """Whether a turn counts toward its caller's active turns (§2.7).
-
-    Args:
-        row: The turn.
-
-    Returns:
-        True for a running or queued text, intent or card turn.
-    """
+    """Whether a turn counts toward its caller's active turns (§2.7)."""
     return row.info.source != "server" and row.status in ("queued", "running")
 
 
 def open_run_seq(before: ConversationRow, plan: Plan) -> int | None:
-    """The `seq` of the open run's `RUN_STARTED` after a plan is committed.
-
-    Args:
-        before: The conversation before the plan.
-        plan: The plan.
-
-    Returns:
-        The seq, or None when no run is open.
-    """
+    """The `seq` of the open run's `RUN_STARTED` after a plan is committed."""
     run = plan.state.run
     if run is None:
         return None
@@ -169,16 +124,7 @@ def open_run_seq(before: ConversationRow, plan: Plan) -> int | None:
 
 
 def is_due(state: ConversationState, now_ms: int) -> bool:
-    """Whether recovery is due for a conversation (§5.3 rule 11).
-
-    Args:
-        state: The conversation's state.
-        now_ms: The clock reading.
-
-    Returns:
-        True when its open run's lease has expired or its deadline has
-        passed.
-    """
+    """Whether recovery is due for a conversation (§5.3 rule 11)."""
     run = state.run
     return run is not None and (
         now_ms >= run.lease_expires_ms or now_ms > run.deadline_ms
@@ -190,10 +136,7 @@ class LogPage:
     """Records read in one snapshot of a conversation.
 
     Attributes:
-        records: The records after the cursor, at most the limit.
         has_more: Whether records follow the last one returned.
-        last_seq: The conversation's `lastSeq` in the same snapshot.
-        archived: Whether it was archived in the same snapshot.
     """
 
     records: tuple[StoredRecord, ...]
@@ -209,8 +152,7 @@ Step = Callable[[View, int], Plan]
 class Store(Protocol):
     """Holds conversations, their logs and their rows.
 
-    A conversation is visible only to its owner: a lookup by another caller
-    finds nothing, as one by an unknown id does.
+    Another caller's conversation is not found, like an unknown id.
     """
 
     @property
@@ -221,17 +163,7 @@ class Store(Protocol):
     async def create_conversation(
         self, caller_id: str, scope: str, context: JsonObject | None
     ) -> ConversationRow:
-        """Create a conversation with an empty log.
-
-        Args:
-            caller_id: Its owner.
-            scope: Its scope.
-            context: Its context.
-
-        Returns:
-            The new conversation; `created_at` and `last_active_at` are the
-            clock's reading.
-        """
+        """Create a conversation with an empty log."""
         ...
 
     async def get_or_create_current(
@@ -239,30 +171,15 @@ class Store(Protocol):
     ) -> tuple[ConversationRow, bool]:
         """Return the caller's current conversation in a scope, or create one.
 
-        Concurrent calls for one caller and scope share one conversation
-        (§7.2).
-
-        Args:
-            caller_id: The caller.
-            scope: The scope.
-            context: The context, used only when a conversation is created.
-
-        Returns:
-            The conversation and whether this call created it.
+        Concurrent calls share one conversation (§7.2). The flag tells whether this
+        call created it; `context` is used only then.
         """
         ...
 
     async def find_current(self, caller_id: str, scope: str) -> ConversationRow | None:
         """The caller's current conversation in a scope (§7.2).
 
-        Args:
-            caller_id: The caller.
-            scope: The scope.
-
-        Returns:
-            The caller's non-archived conversation in the scope with the
-            greatest `last_active_at`, ties broken by the greatest id, or
-            None.
+        The live one with the greatest `last_active_at`, then the greatest id.
         """
         ...
 
@@ -275,18 +192,10 @@ class Store(Protocol):
         after: tuple[int, str] | None,
         limit: int,
     ) -> Sequence[ConversationRow]:
-        """List the caller's conversations, most recently active first.
+        """List the caller's conversations by `last_active_at`, then id, descending.
 
-        Args:
-            caller_id: The caller.
-            scope: Only this scope, or every scope when None.
-            archived: List archived conversations instead of live ones.
-            after: The `(last_active_at, id)` of the last conversation of the
-                page before; the list continues after it.
-            limit: The most conversations to return.
-
-        Returns:
-            Conversations ordered by `last_active_at`, then id, descending.
+        A `scope` of None lists every scope. The list continues after the
+        `(last_active_at, id)` in `after`.
 
         Raises:
             ValueError: `limit` is negative.
@@ -296,43 +205,17 @@ class Store(Protocol):
     async def get_conversation(
         self, conversation_id: str, caller_id: str
     ) -> ConversationRow | None:
-        """A conversation of the caller.
-
-        Args:
-            conversation_id: The conversation.
-            caller_id: The caller.
-
-        Returns:
-            The conversation, or None when it does not exist or is not the
-            caller's.
-        """
+        """A conversation of the caller, or None."""
         ...
 
     async def set_title(self, conversation_id: str, title: str) -> None:
-        """Set a conversation's title. It writes no record.
-
-        Does nothing when the conversation does not exist.
-
-        Args:
-            conversation_id: The conversation.
-            title: The title.
-        """
+        """Set a conversation's title, if it exists. It writes no record."""
         ...
 
     async def transact(self, conversation_id: str, need: Need, step: Step) -> Plan:
-        """Decide one command under the conversation's lock and commit it.
+        """Decide one command under the conversation's lock and commit it whole.
 
-        The store loads the view by `view_keys`, reads the clock once, calls
-        `step`, and commits the plan whole or not at all. Every append to a
-        log goes through here.
-
-        Args:
-            conversation_id: The conversation.
-            need: The rows the command names.
-            step: The decision.
-
-        Returns:
-            The committed plan.
+        Reads the clock once. Every append to a log goes through here.
 
         Raises:
             ConversationNotFoundError: If the conversation does not exist.
@@ -342,15 +225,9 @@ class Store(Protocol):
     async def read_log(
         self, conversation_id: str, after: int, limit: int
     ) -> LogPage | None:
-        """Read records after a cursor, in one snapshot.
+        """Read records with a greater `seq` than `after`, in one snapshot.
 
-        Args:
-            conversation_id: The conversation.
-            after: Return records with a greater `seq`.
-            limit: The most records to return.
-
-        Returns:
-            The page, or None when the conversation does not exist.
+        Returns None when the conversation does not exist.
 
         Raises:
             ValueError: `limit` is negative.
@@ -358,48 +235,20 @@ class Store(Protocol):
         ...
 
     async def get_turn(self, conversation_id: str, turn_id: str) -> TurnRow | None:
-        """A turn of a conversation.
-
-        Args:
-            conversation_id: The conversation.
-            turn_id: The turn.
-
-        Returns:
-            The turn, or None.
-        """
+        """A turn of a conversation."""
         ...
 
     async def get_card(self, conversation_id: str, card_id: str) -> CardRow | None:
-        """A card of a conversation.
-
-        Args:
-            conversation_id: The conversation.
-            card_id: The card.
-
-        Returns:
-            The card, or None.
-        """
+        """A card of a conversation."""
         ...
 
     async def due_runs(self, now_ms: int, limit: int) -> Sequence[str]:
-        """Conversations whose open run is due for recovery (§5.3 rule 11).
-
-        Args:
-            now_ms: The clock reading.
-            limit: The most conversations to return.
-
-        Returns:
-            Their ids.
-        """
+        """Conversations whose open run is due for recovery (§5.3 rule 11)."""
         ...
 
     async def purge_conversation(self, conversation_id: str) -> None:
-        """Delete a conversation with its log, turns and cards.
+        """Delete a conversation with its log, turns and cards, if it exists.
 
-        Wakes the conversation's followers, who then find it gone. Does
-        nothing when the conversation does not exist.
-
-        Args:
-            conversation_id: The conversation.
+        Wakes its followers, who then find it gone.
         """
         ...

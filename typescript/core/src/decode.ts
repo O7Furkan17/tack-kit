@@ -15,13 +15,12 @@ import type {
   ToolCallStart,
 } from './contract.gen.js';
 
-/** A writer always sends `maxSeconds`; a reader treats it as optional (§4.1). */
+/** A reader treats `maxSeconds` as optional (CONTRACT.md §4.1). */
 type ReadDuration<T> = Omit<T, 'maxSeconds'> & { readonly maxSeconds?: number };
 
 /**
- * A run source after decoding. An unknown source falls back to `server`
- * (CONTRACT.md §1.4) and keeps `clientTurnId` when it is a string.
- * `maxSeconds` is absent when the record lacks it or holds no integer.
+ * A run source after decoding; an unknown one falls back to `server`
+ * (CONTRACT.md §1.4).
  */
 export type DecodedRunInfo =
   | ReadDuration<TextSource>
@@ -57,7 +56,10 @@ export interface DecodedRunError {
   };
 }
 
-/** `TOOL_CALL_RESULT` after decoding; readers do not check that `content` is empty. */
+/**
+ * `TOOL_CALL_RESULT` after decoding; readers do not check that `content` is
+ * empty.
+ */
 export interface DecodedToolCallResult {
   readonly type: 'TOOL_CALL_RESULT';
   readonly timestamp: number;
@@ -67,16 +69,16 @@ export interface DecodedToolCallResult {
 }
 
 /**
- * Card content in a state this reader does not know. Only the state is kept;
- * the card is hidden and cannot be answered (CONTRACT.md §1.4).
+ * Card content in an unknown state: hidden and not answerable (CONTRACT.md
+ * §1.4).
  */
 export interface UnknownCardContent {
   readonly state: string;
 }
 
 /**
- * An open card after decoding. Readers do not check lengths (CONTRACT.md
- * §2.6), so `actions` may be empty here although a server never sends that.
+ * An open card after decoding. `actions` may be empty: readers do not check
+ * lengths (CONTRACT.md §2.6).
  */
 export interface DecodedOpenCard {
   readonly state: 'open';
@@ -101,8 +103,8 @@ export interface DecodedExpiredCard {
 }
 
 /**
- * Card content after decoding. Use `'actions' in content` to tell a known
- * state from an unknown one.
+ * Card content after decoding. `'actions' in content` tells a known state from
+ * an unknown one.
  */
 export type DecodedCardContent =
   | DecodedOpenCard
@@ -119,10 +121,7 @@ export interface DecodedActivitySnapshot {
   readonly content: DecodedCardContent;
 }
 
-/**
- * A known event after lenient decoding: unknown fields removed and open-set
- * values replaced by their fallback (CONTRACT.md §2.6).
- */
+/** A known event after lenient decoding (CONTRACT.md §2.6). */
 export type DecodedEvent =
   | DecodedRunStarted
   | RunFinished
@@ -149,7 +148,9 @@ export interface DecodedTurnQueued {
   readonly text?: string;
 }
 
-/** The value of `tack-kit.turn_dequeued`; an unknown reason means `cancelled`. */
+/**
+ * The value of `tack-kit.turn_dequeued`; an unknown reason means `cancelled`.
+ */
 export interface DecodedTurnDequeued {
   readonly turnId: string;
   readonly reason: 'cancelled' | 'archived' | 'steered';
@@ -157,7 +158,9 @@ export interface DecodedTurnDequeued {
   readonly messageId?: string;
 }
 
-/** The value of `tack-kit.turn_sent_now`: the last of the queued turns sent now. */
+/**
+ * The value of `tack-kit.turn_sent_now`: the last of the queued turns sent now.
+ */
 export interface DecodedTurnSentNow {
   readonly turnId: string;
 }
@@ -191,8 +194,8 @@ export interface DecodedUnknownRecord {
 }
 
 /**
- * A record that fails the decoder checks. `seq` is absent when the record has
- * no usable `seq`; then the cursor cannot move past it.
+ * A record that fails decoding. Without a `seq`, the cursor cannot move past
+ * it.
  */
 export interface DecodedInvalidRecord {
   readonly kind: 'invalid';
@@ -226,14 +229,12 @@ function str(source: JsonObject, key: string): string {
 }
 
 function optionalStr(source: JsonObject, key: string): string | undefined {
-  // CONTRACT.md §2.6: an optional field with the wrong JSON type, a null
-  // included, is treated as absent instead of failing the whole event.
+  // A wrong type, null included, reads as absent (CONTRACT.md §2.6).
   const value = source[key];
   return typeof value === 'string' ? value : undefined;
 }
 
 function optionalInt(source: JsonObject, key: string): number | undefined {
-  // §2.6, as for optionalStr: an integer is kept, anything else is absent.
   const value = source[key];
   return Number.isInteger(value) ? (value as number) : undefined;
 }
@@ -262,7 +263,6 @@ function arr(source: JsonObject, key: string): unknown[] {
 
 function runInfo(source: JsonObject): DecodedRunInfo {
   const kind = str(source, 'source');
-  // §4.1: the run's duration is optional for a reader, whatever the source.
   const maxSeconds = optionalInt(source, 'maxSeconds');
   const duration = maxSeconds === undefined ? {} : { maxSeconds };
   switch (kind) {
@@ -341,7 +341,7 @@ function knownMetadata(
   key: string,
   library: unknown,
 ): Record<string, unknown> {
-  // AG-UI never strips metadata keys, so only the tack-kit key is replaced.
+  // AG-UI keeps other metadata keys, so only this one is replaced.
   return { ...obj(source, key), 'tack-kit': library };
 }
 
@@ -352,8 +352,7 @@ function runError(event: JsonObject, timestamp: number): DecodedRunError {
     code: str(event, 'code'),
     message: str(event, 'message'),
   } as const;
-  // `metadata` and its `tack-kit` key are optional, so a wrong type there
-  // reads as absent; a `tack-kit` object that is present must be well formed.
+  // A wrong type reads as absent, but a `tack-kit` object must be well formed.
   const { metadata } = event;
   if (!isObject(metadata)) return base;
   const { 'tack-kit': info, ...others } = metadata;
@@ -474,7 +473,7 @@ function turnQueued(value: unknown): DecodedTurnQueued {
     if (text === undefined) fail('a queued text turn has no text');
     return { turnId, info: decoded, text };
   }
-  // An unknown source falls back to server, and any text it carries is unread.
+  // An unknown source falls back to server, and its text is not read.
   if (declared !== decoded.source) return { turnId, info: decoded };
   if (text !== undefined) fail('only a text turn carries text');
   return { turnId, info: decoded };
@@ -495,8 +494,7 @@ function turnDequeued(value: unknown): DecodedTurnDequeued {
     if (messageId === undefined) fail('a steered turn names no message');
     return { turnId, reason, messageId };
   }
-  // An unknown reason falls back to cancelled, and any messageId it carries
-  // is unread.
+  // An unknown reason falls back to cancelled, and its messageId is not read.
   if (!DEQUEUE_REASONS.has(reason)) return { turnId, reason: 'cancelled' };
   if (messageId !== undefined) fail('only a steered turn names a message');
   return { turnId, reason: reason === 'archived' ? 'archived' : 'cancelled' };
@@ -525,13 +523,8 @@ function libraryNotice(event: Custom): LibraryNotice | undefined {
 }
 
 /**
- * Decodes the event of a record whose `seq` is already known, as in an SSE
- * frame where `seq` comes from the `id:` line.
- *
- * @param seq - The record's `seq`; anything but an integer of at least 1
- *   gives an invalid record without a `seq`.
- * @param event - The parsed event JSON.
- * @returns The decoded record; never throws.
+ * Decodes an event whose `seq` is already known, as in an SSE frame. Never
+ * throws.
  */
 export function decodeEvent(seq: number, event: unknown): DecodedRecord {
   if (!isSeq(seq)) {
@@ -568,16 +561,12 @@ export function decodeEvent(seq: number, event: unknown): DecodedRecord {
 }
 
 /**
- * Decodes one record leniently (CONTRACT.md §2.6). It checks only presence,
- * JSON types and closed sets, never patterns or lengths.
- *
- * @param record - A parsed record, `{seq, event}`.
- * @returns The decoded record; never throws.
+ * Decodes a `{seq, event}` record leniently (CONTRACT.md §2.6). Never throws.
  */
 export function decodeRecord(record: unknown): DecodedRecord {
   if (!isObject(record)) {
     return { kind: 'invalid', reason: 'record is not an object' };
   }
-  // `decodeEvent` checks `seq`, so both entry points refuse the same values.
+  // `decodeEvent` checks `seq`.
   return decodeEvent(record.seq as number, record.event);
 }

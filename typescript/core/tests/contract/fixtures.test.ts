@@ -51,8 +51,7 @@ describe('invalid fixtures', () => {
         rejectedBySchema: boolean;
         record: unknown;
       };
-      // Records the schema accepts break a rule only the models can check;
-      // accepting them shows they are otherwise valid.
+      // The other records break a rule only the models can check.
       expect(validateRecord(fixture.record)).toBe(!fixture.rejectedBySchema);
     },
   );

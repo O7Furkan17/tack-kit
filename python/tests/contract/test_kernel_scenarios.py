@@ -30,9 +30,7 @@ from tack_kit.log.kernel import (
 )
 from tack_kit.settings import Settings
 
-# Each scenario is the commands a server receives, written by hand from the
-# scenario's description, and the ids it mints in the order it mints them. A
-# command comes 100 ms after the one before unless it says otherwise.
+# The commands of each scenario, written by hand, 100 ms apart unless stated.
 _Step = Command | tuple[Command, int]
 
 
@@ -71,7 +69,7 @@ def _say(turn_id: str, *deltas: str) -> list[_Step]:
 
 
 def _heartbeats(turn_id: str) -> list[_Step]:
-    # 23 heartbeats, 25 s apart, keep a 30 s lease past a 600 s deadline.
+    # Keeps a 30 s lease past a 600 s deadline.
     return [(Renew(turn_id), 25_000)] * 23
 
 
@@ -115,10 +113,10 @@ _SCENARIOS: dict[str, tuple[str, Settings, Sequence[_Step]]] = {
         Settings(),
         [
             _text("k1", "Is the status page up?", seconds=5),
-            # The deadline passes at 5 100 ms, the lease lasts until 30 100.
+            # The deadline passes at 5 100 ms, the lease at 30 100.
             (Recover(), 5_100),
             _intent("k2", "deep_search", "Search in depth", seconds=7_200),
-            # 144 heartbeats, 25 s apart, keep the lease for an hour.
+            # Keeps the lease for an hour.
             *[(Renew("t2"), 25_000)] * 144,
             *_say("t2", "I found three reports on the outage."),
             Finish("t2"),
@@ -587,7 +585,6 @@ def test_the_kernel_writes_the_valid_log_byte_for_byte(name: str) -> None:
     for item in steps:
         cmd, after_ms = item if isinstance(item, tuple) else (item, 100)
         conversation.do(cmd, after_ms=after_ms)
-        # The state the kernel keeps is the state the log gives.
         assert conversation.state_in_log() == conversation.state_from_log()
 
     expected = (FIXTURES_DIR / "valid" / f"{name}{VALID_SUFFIX}").read_text("utf-8")

@@ -7,7 +7,7 @@ from tack_kit.clock import ManualClock
 from tack_kit.contract.wire import Id
 from tack_kit.ids import Uuid7Ids
 
-# CONTRACT.md §2.3: the form of every server-minted id.
+# CONTRACT.md §2.3.
 ID: TypeAdapter[str] = TypeAdapter(Id)
 
 
@@ -33,8 +33,7 @@ def test_ids_are_version_7_uuids_that_carry_the_clock_time() -> None:
 
 
 def test_ids_minted_in_one_millisecond_strictly_increase() -> None:
-    # More ids than a 12-bit counter holds, so the counter rolls over at
-    # least once and borrows the next millisecond.
+    # More than the 12-bit counter holds, so it rolls over.
     clock = ManualClock(1_764_000_000_000)
     ids = Uuid7Ids(clock)
 
@@ -46,8 +45,7 @@ def test_ids_minted_in_one_millisecond_strictly_increase() -> None:
 
 
 def test_a_time_the_id_cannot_hold_is_refused() -> None:
-    # The timestamp has 48 bits; a wrapped one would sort before every
-    # earlier id.
+    # A wrapped 48-bit timestamp would sort first.
     with pytest.raises(ValueError, match="range"):
         Uuid7Ids(ManualClock(2**48))()
 

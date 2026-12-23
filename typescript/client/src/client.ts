@@ -28,10 +28,8 @@ import { Transport, type TransportOptions } from './transport.js';
 /** Options of {@link createChatClient}. */
 export interface ChatClientOptions extends TransportOptions {
   /**
-   * The URL of the health route, for a host that mounts it outside the base
-   * URL. It is used as given, never joined to `baseUrl`, so `/health` means
-   * the root of the page's origin. Defaults to `<baseUrl>/health`
-   * (CONTRACT.md §7.8).
+   * The health route's URL when it is not `<baseUrl>/health`; never joined to
+   * `baseUrl`.
    */
   readonly healthUrl?: string;
 }
@@ -42,10 +40,7 @@ export interface ListConversationsQuery {
   readonly scope?: string;
   /** True lists only archived conversations. Defaults to false. */
   readonly archived?: boolean;
-  /**
-   * The page size. The client keeps it within 1 to 100, and the server may
-   * lower it (CONTRACT.md §2.7).
-   */
+  /** Kept within 1 to 100. */
   readonly limit?: number;
   /** The `nextCursor` of the page before. */
   readonly cursor?: string;
@@ -55,45 +50,31 @@ export interface ListConversationsQuery {
 export interface EventsQuery {
   /** Return the records after this `seq`. Defaults to 0. */
   readonly after?: number;
-  /**
-   * The page size. The client keeps it within 1 to 500, and the server may
-   * lower it (CONTRACT.md §2.7).
-   */
+  /** Kept within 1 to 500. */
   readonly limit?: number;
 }
 
 /**
- * The routes of a tack-kit server (CONTRACT.md §7). Every request method
- * rejects with a `TackKitError`; an aborted request rejects with its abort
- * reason. An id that no server mints (CONTRACT.md §2.3) is not sent: the
- * method rejects with the `404` code the server would answer, such as
- * `conversation_not_found`.
+ * The routes of a tack-kit server (CONTRACT.md §7). Requests reject with a
+ * `TackKitError`, or with the abort reason when aborted.
  */
 export interface ChatClient {
-  /**
-   * The negotiated contract version (CONTRACT.md §1.5): the one
-   * {@link ChatClient.health} chose from the versions the server serves, or,
-   * until it has chosen one, the first compatible version a response header
-   * named. Undefined until either is known.
-   */
+  /** The negotiated contract version (CONTRACT.md §1.5), once known. */
   readonly contractVersion: string | undefined;
   /**
-   * The server's limits, once {@link ChatClient.health} has answered.
-   * Undefined when the server sent limits this client cannot read, so that
-   * the caller falls back to the defaults (CONTRACT.md §7.8).
+   * The server's limits, once {@link ChatClient.health} has answered; undefined
+   * when they cannot be read.
    */
   readonly limits: Limits | undefined;
   /**
-   * Reads `GET /health` and remembers the answer; a failed read is not
-   * remembered, so a later call reads again. The version the server answers
-   * this client in becomes {@link ChatClient.contractVersion}
-   * (CONTRACT.md §1.5). It rejects with `contract_mismatch`, and stops the
-   * client, when `/health` lists versions but none is compatible. When it
-   * lists no version string at all, it warns once through `onWarning` and
-   * resolves.
+   * Reads `GET /health` and remembers a successful answer. Rejects with
+   * `contract_mismatch` when no listed version is compatible.
    */
   health(): Promise<Health>;
-  /** Returns the caller's current conversation in a scope, creating it if needed. */
+  /**
+   * Returns the caller's current conversation in a scope, creating it if
+   * needed.
+   */
   openCurrentConversation(body: CreateConversation): Promise<Conversation>;
   /** Returns the caller's current conversation in a scope. */
   getCurrentConversation(scope: string): Promise<Conversation>;
@@ -133,8 +114,8 @@ export interface ChatClient {
     signal?: AbortSignal,
   ): Promise<EventsPage>;
   /**
-   * Opens the event stream of a conversation after a `seq` and returns the
-   * raw SSE response. Most apps use {@link ChatClient.createSession} instead.
+   * Opens the raw SSE response after a `seq`. Most apps use
+   * {@link ChatClient.createSession} instead.
    */
   openStream(
     id: string,
@@ -144,9 +125,8 @@ export interface ChatClient {
   /** Lists what the caller can start in a scope. */
   getCapabilities(scope: string): Promise<CapabilityList>;
   /**
-   * Creates a session that keeps one conversation's timeline up to date.
-   * Pass the `Conversation` when it is at hand: it saves the session a
-   * request. The session is idle until its `start` is called.
+   * Creates an idle session for one conversation. Passing the `Conversation`
+   * saves a request.
    */
   createSession(
     conversation: Conversation | string,
@@ -170,8 +150,6 @@ function isSeqCount(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
-// The decoders below check only the fields this package itself relies on;
-// unknown fields pass through untouched (CONTRACT.md §2.6).
 function conversationOf(body: Record<string, unknown>): Conversation {
   if (
     typeof body.id !== 'string' ||
@@ -195,7 +173,7 @@ function eventsPageOf(body: Record<string, unknown>): EventsPage {
   return body as unknown as EventsPage;
 }
 
-// `status` is an open set; an unknown value means `running` (CONTRACT.md §1.4).
+// An unknown status means `running` (CONTRACT.md §1.4).
 function withKnownStatus(
   body: Record<string, unknown>,
   what: string,
@@ -212,16 +190,13 @@ function turnAcceptedOf(body: Record<string, unknown>): TurnAccepted {
   return withKnownStatus(body, 'turn') as unknown as TurnAccepted;
 }
 
-// The largest page `limit` each route accepts (CONTRACT.md §2.7).
 const EVENTS_PAGE_MAX = 500;
 const CONVERSATIONS_PAGE_MAX = 100;
 
-// A limit the route cannot read is refused with 422, and a session that keeps
-// sending it fails for good, so the client never sends one (CONTRACT.md §7.8).
+// The server refuses an unusable limit with 422 (CONTRACT.md §7.8).
 function pageLimit(limit: number | undefined, max: number): number | undefined {
   if (limit === undefined) return undefined;
-  // Flooring first also catches a string from a caller without types, which
-  // `Number.isNaN` alone lets through.
+  // Flooring also turns a non-numeric string from an untyped caller into NaN.
   const size = Math.floor(limit);
   if (Number.isNaN(size)) return max;
   return Math.min(max, Math.max(1, size));
@@ -240,7 +215,6 @@ const REQUIRED_LIMITS = [
   'streamMaxSeconds',
 ] as const satisfies readonly (keyof Limits)[];
 
-// Present only when the operator turned the limit on (CONTRACT.md §2.7).
 const OPTIONAL_LIMITS = [
   'activeTurnsMaxPerCaller',
   'conversationsCreatePerMinute',
@@ -253,9 +227,8 @@ function isLimit(value: unknown): boolean {
   return Number.isSafeInteger(value) && (value as number) >= 1;
 }
 
-// CONTRACT.md §7.8: a required limit that is missing or unusable makes the
-// whole object unusable; an optional one is read as absent, like an optional
-// field of the wrong type (§2.6). Unknown keys pass through untouched.
+// A bad required limit makes the whole object unusable; a bad optional one
+// reads as absent (CONTRACT.md §7.8).
 function limitsOf(value: unknown): Limits | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return undefined;
@@ -269,10 +242,7 @@ function limitsOf(value: unknown): Limits | undefined {
   ) as unknown as Limits;
 }
 
-// CONTRACT.md §1.5: the client gates features on the negotiated version, so
-// it takes the version the server answers it in (point 3): the newest one in
-// the client's own MAJOR.MINOR, or, when the server serves none there, the
-// newest compatible one.
+// Prefers the client's own MAJOR.MINOR (CONTRACT.md §1.5).
 function highestCompatible(versions: readonly string[]): string | undefined {
   const own = parseContractVersion(CONTRACT_VERSION);
   let best: { version: string; rank: readonly number[] } | undefined;
@@ -303,19 +273,16 @@ function ranksAbove(a: readonly number[], b: readonly number[]): boolean {
 }
 
 function isEventStream(contentType: string | null): boolean {
-  // Media types are case-insensitive and may carry parameters (RFC 9110
-  // §8.3.1), so only the type itself is compared.
   return (
     contentType?.split(';', 1)[0]?.trim().toLowerCase() === 'text/event-stream'
   );
 }
 
-// CONTRACT.md §2.3. Every id that matches is a path segment as it stands.
+// CONTRACT.md §2.3.
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 
-// An id no server mints is refused here with the `404` the server owes it
-// (CONTRACT.md §7.0). Sent, an id such as `..` would name another route,
-// because URL parsing resolves dot segments even when they are escaped.
+// Refused here, because URL parsing resolves `..` even when it is escaped
+// (CONTRACT.md §7.0).
 function segment(
   resource: 'conversation' | 'turn' | 'card',
   id: string,
@@ -333,10 +300,8 @@ function segment(
 }
 
 /**
- * Creates a client for one tack-kit server.
- *
- * @param options - The base URL, the token provider and the `fetch` to use.
- * @returns The client. It sends nothing until a method is called.
+ * Creates a client for one tack-kit server. It sends nothing until a method is
+ * called.
  */
 export function createChatClient(options: ChatClientOptions): ChatClient {
   const transport = new Transport(options);
@@ -360,8 +325,7 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
     );
     const served = highestCompatible(versions);
     if (served === undefined) {
-      // With no usable version at all this warns once; with only incompatible
-      // ones it stops the client.
+      // Warns when no version is usable; stops the client when none is compatible.
       transport.acceptVersion(
         versions.find(
           (version) => parseContractVersion(version) !== undefined,
@@ -383,7 +347,7 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
     },
     health() {
       health ??= readHealth().catch((error: unknown) => {
-        // A failed read is not remembered, so a later call can try again.
+        // A failed read is not remembered.
         health = undefined;
         throw error;
       });
@@ -499,7 +463,7 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
       const response = await transport.send({
         method: 'GET',
         path: `/conversations/${segment('conversation', id)}/stream`,
-        // CONTRACT.md §8.4: always `after`, never `Last-Event-ID`.
+        // Never `Last-Event-ID` (CONTRACT.md §8.4).
         query: { after },
         accept: 'text/event-stream',
         ...(signal === undefined ? {} : { signal }),

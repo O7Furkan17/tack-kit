@@ -15,14 +15,12 @@ from tack_kit.contract.wire import JsonObject
 class TurnError(Exception):
     """Ends the turn with the application's own error (CONTRACT.md §9.3).
 
-    Raise it from a handler. The turn ends with a `RUN_ERROR` that carries
-    this code and message; any other exception ends it with `turn_failed`.
+    Any other exception ends it with `turn_failed`.
 
     Args:
         code: A machine-readable code that is not one of the library's.
         message: A message that is safe to show users.
-        retryable: Whether a new turn with the same input may succeed; None
-            leaves it unsaid.
+        retryable: Whether a new turn with the same input may succeed.
     """
 
     def __init__(
@@ -39,11 +37,9 @@ class HistoryItem:
     """One message of the conversation, as a handler is given it.
 
     Attributes:
-        role: Who wrote it.
-        text: Its text.
         turn_id: The run it was written in.
-        interrupted: True for an answer whose run was cancelled or failed
-            before it ended, so the text may stop mid-sentence.
+        interrupted: True for an answer whose run was cancelled or failed before
+            it ended.
     """
 
     role: Literal["user", "assistant"]
@@ -57,9 +53,7 @@ class JoinedTurn:
     """A turn sent now that joined another turn's run (CONTRACT.md §7.5).
 
     Attributes:
-        turn_id: The joined turn.
-        text: Its typed text.
-        page_context: The page context sent with it; not to be trusted.
+        page_context: Supplied by the client; not to be trusted.
     """
 
     turn_id: str
@@ -72,18 +66,14 @@ class TurnInput:
     """The turn a handler answers.
 
     Attributes:
-        conversation_id: The conversation.
         turn_id: The turn, which is also the run's id.
         caller_id: Who sent it, as the server authenticated them.
-        scope: The conversation's scope.
-        context: The context the conversation was created with. The client
-            supplied it, so it is not to be trusted.
-        text: The typed text.
-        page_context: The page context sent with the turn; not to be trusted.
-        joined: The turns sent now that joined this run, in order (CONTRACT.md
-            §5.2, §7.5); their messages are also in `history`.
-        history: The conversation's messages up to and including this turn's,
-            oldest first, at most `history_max_messages` of them.
+        context: Supplied by the client; not to be trusted.
+        page_context: Supplied by the client; not to be trusted.
+        joined: The sent turns that joined this run (CONTRACT.md §7.5); their
+            messages are also in `history`.
+        history: The latest messages up to and including this turn's, oldest
+            first.
     """
 
     conversation_id: str
@@ -108,12 +98,7 @@ class MessageWriter(Protocol):
     async def write(self, text: str) -> None:
         """Add text to the message.
 
-        Text that follows a recent write is held for up to `delta_merge_ms`
-        and written with the text after it, so the log gets fewer, larger
-        records. Empty text writes nothing.
-
-        Args:
-            text: The text, as the model produced it.
+        It may be held for up to `delta_merge_ms`, to be merged with later text.
         """
         ...
 
@@ -131,9 +116,7 @@ class RunEmitter(Protocol):
     def tool(self, label: str | None) -> AbstractAsyncContextManager[None]:
         """Show a labelled tool call for `async with`; it ends on exit.
 
-        Args:
-            label: What the user sees, such as "Searching the web". None
-                writes nothing, for a step the user need not see.
+        A `label` of None writes nothing, for a step the user need not see.
         """
         ...
 

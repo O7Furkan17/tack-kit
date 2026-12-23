@@ -18,12 +18,7 @@ CALLER = "caller-1"
 
 
 class Conversation:
-    """Commits each plan the way a store does, and keeps what was committed.
-
-    Args:
-        ids: The ids the kernel mints, in the order it asks for them.
-        settings: The server's settings.
-    """
+    """Commits each plan the way a store does, and keeps what was committed."""
 
     def __init__(self, ids: Iterable[str], settings: Settings | None = None) -> None:
         self.settings = settings or Settings()
@@ -37,16 +32,6 @@ class Conversation:
         self._ids = iter(ids)
 
     def do(self, cmd: Command, *, after_ms: int = 100, active_turns: int = 0) -> Plan:
-        """Run one command and commit its plan.
-
-        Args:
-            cmd: The command.
-            after_ms: How far the clock moves before the command.
-            active_turns: The caller's active turns in other conversations.
-
-        Returns:
-            The committed plan.
-        """
         self.now += after_ms
         replayed = None
         if isinstance(cmd, Accept):
@@ -85,18 +70,15 @@ class Conversation:
         return plan
 
     def unused_ids(self) -> list[str]:
-        """The ids the kernel did not ask for."""
         return list(self._ids)
 
     def log(self) -> str:
-        """The log as a fixture file holds it: one record per line."""
         return "".join(
             record_json(record.seq, record.data).decode() + "\n"
             for record in self.records
         )
 
     def events(self, plan: Plan) -> list[str]:
-        """A plan's append in short: each event's type and, if any, its code."""
         records = [
             EventRecord.model_validate_json(record_json(record.seq, record.data))
             for record in plan.append
@@ -117,7 +99,6 @@ class Conversation:
         ]
 
     def state_from_log(self) -> ConversationState:
-        """The state the guard rebuilds from the committed records."""
         records = [
             EventRecord.model_validate_json(record_json(record.seq, record.data))
             for record in self.records
@@ -125,7 +106,6 @@ class Conversation:
         return replay(records, created_at=EPOCH, append_starts=self.append_starts)
 
     def state_in_log(self) -> ConversationState:
-        """The committed state without what leaves no record (leases, held runs)."""
         run = self.state.run
         return replace(
             self.state,

@@ -1,11 +1,7 @@
 """Record the golden fixtures in `contract/fixtures/` from the wire models.
 
 Run `python -m tack_kit.contract.fixtures` to write them, or add `--check` to
-fail when a committed fixture differs from what the models produce.
-
-Valid fixtures are whole conversation logs built from model instances, so they
-are exactly what a server writes. Invalid fixtures start from a serialized
-valid record and break one rule each, because the models cannot build them.
+fail when a committed fixture is out of date.
 """
 
 import argparse
@@ -91,34 +87,26 @@ INVALID_SUFFIX: Final = ".json"
 _CONVERSATION: Final = "c1"
 _EPOCH: Final = 1_764_000_000_000
 _APPEND_INTERVAL_MS: Final = 100
-# The duration a turn runs with unless its log says otherwise: the default
-# turnDefaultSeconds (CONTRACT.md §2.7), which the valid logs assume.
+# The default turnDefaultSeconds (CONTRACT.md §2.7).
 _RUN_SECONDS: Final = 600
 _RUN_MS: Final = _RUN_SECONDS * 1000
 
-# Events are built before `_Log.append` stamps them with the append time.
+# `_Log.append` stamps the events.
 _UNSTAMPED: Final = 0
 
 
 class _Log:
-    """One conversation's records, appended the way a server appends them."""
-
     def __init__(self) -> None:
         self.records: list[EventRecord] = []
         self._clock = _EPOCH
 
     def advance(self, ms: int) -> None:
-        """Move the clock forward without appending, as time passes on a server.
-
-        Args:
-            ms: How far to move the clock, in milliseconds.
-        """
+        """Move the clock forward without appending, as time passes on a server."""
         self._clock += ms
 
     def append(self, *events: ChatEvent) -> None:
-        # One clock reading per append stamps every record of it (CONTRACT.md
-        # §2.4). Each append here is later than the one before, a fixture
-        # convention that lets the tests tell appends apart.
+        # One reading stamps an append (CONTRACT.md §2.4); each append is later, so
+        # tests can tell them apart.
         self._clock += _APPEND_INTERVAL_MS
         for event in events:
             stamped = event.model_copy(update={"timestamp": self._clock})
@@ -169,7 +157,6 @@ def _end(message_id: str) -> TextMessageEnd:
 
 
 def _user_text(message_id: str, text: str) -> tuple[ChatEvent, ...]:
-    # A user message is always one delta with the full text.
     return (
         TextMessageStart(timestamp=_UNSTAMPED, message_id=message_id, role="user"),
         _delta(message_id, text),
@@ -208,7 +195,7 @@ def _tool_start(
 
 
 def _tool_end(tool_call_id: str, result_id: str) -> tuple[ChatEvent, ...]:
-    # The result always directly follows the end and reveals nothing.
+    # The result directly follows the end.
     return (
         ToolCallEnd(timestamp=_UNSTAMPED, tool_call_id=tool_call_id),
         ToolCallResult(
@@ -272,7 +259,7 @@ def _save_answered(action: str, summary: str | None) -> AnsweredCard:
 
 
 def _summarize_with_card(log: _Log) -> None:
-    # Takes t1, k1, u1, a1 and card1, so the scenarios built on it go on at t2.
+    # Takes t1, k1, u1, a1 and card1.
     log.append(*_text_turn("t1", "k1", "u1", "Summarize this page."))
     _reply(log, "a1", "The page has three sections: setup, usage and upgrades.")
     log.append(_card("card1", _SAVE_KIND, _save_open()))
@@ -287,9 +274,6 @@ _SUMMARIZE: Final = IntentSource(
 )
 
 
-# Valid scenarios -------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class _Valid:
     description: str
@@ -300,8 +284,6 @@ _VALID: dict[str, _Valid] = {}
 
 
 def _valid(name: str, description: str) -> Callable[[Callable[[_Log], None]], None]:
-    # Scenarios are reached only through the registry, so each builder can be
-    # an anonymous `_` that keeps the scenario next to its name.
     def register(build: Callable[[_Log], None]) -> None:
         _VALID[name] = _Valid(description, build)
 
@@ -349,7 +331,7 @@ def _(log: _Log) -> None:
     log.append(*_text_turn("t1", "k1", "u1", "When was this page last changed?"))
     log.append(_tool_start("x1", "Checking the page history…"))
     log.append(*_tool_end("x1", "r1"))
-    # The handler's second tool call has no label, so it writes no record here.
+    # The second tool call has no label, so it writes no record.
     _reply(log, "a1", "It was last changed on 3 March.")
     log.append(_run_finished("t1"))
 
@@ -868,7 +850,7 @@ def _(log: _Log) -> None:
     log.append(
         _queued("t2", TextSource(max_seconds=_RUN_SECONDS, client_turn_id="k2"), second)
     )
-    # The server requests run s1 here, between the two acceptances.
+    # Server run s1 is requested here, between the acceptances.
     log.append(_queued("t3", refresh))
     log.append(_end("a1"))
     log.append(_run_finished("t1"), *_text_turn("t2", "k2", "u2", second))
@@ -1003,7 +985,7 @@ def _(log: _Log) -> None:
     log.append(*_text_turn("t1", "k1", "u1", "List every invoice of March."))
     log.append(_start("a1"))
     log.append(_delta("a1", "Invoice 1: "))
-    # The server requests run s1 here; it waits without a record.
+    # Server run s1 is requested here; it waits without a record.
     log.append(
         _queued("t2", TextSource(max_seconds=_RUN_SECONDS, client_turn_id="k2"), ask)
     )
@@ -1049,7 +1031,7 @@ def _(log: _Log) -> None:
     log.append(
         _queued("t5", TextSource(max_seconds=_RUN_SECONDS, client_turn_id="k5"), later)
     )
-    # The client sends t3 now, and with it t2 ahead of it.
+    # The client sends t3 now, and t2 ahead of it.
     log.append(
         _sent_now("t3"),
         _end("a1"),
@@ -1084,7 +1066,7 @@ def _(log: _Log) -> None:
     log.append(
         _queued("t3", TextSource(max_seconds=_RUN_SECONDS, client_turn_id="k3"), short)
     )
-    # The client sends t3 now; the handler is asked to take the sent turns.
+    # The handler is asked to take the sent turns.
     log.append(_sent_now("t3"))
     log.append(_end("a1"))
     log.append(
@@ -1128,9 +1110,6 @@ def _(log: _Log) -> None:
     )
     _reply(log, "a2", "Invoices 7 and 12 changed: both were paid.")
     log.append(_run_finished("t2"))
-
-
-# Invalid records -------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -1424,9 +1403,6 @@ def _() -> dict[str, Any]:
     return record
 
 
-# Rendering -------------------------------------------------------------------
-
-
 def _valid_log(name: str) -> list[EventRecord]:
     log = _Log()
     _VALID[name].build(log)
@@ -1567,12 +1543,7 @@ def _render_readme() -> str:
 
 
 def render_fixtures() -> dict[str, str]:
-    """Render every fixture file exactly as it is committed.
-
-    Returns:
-        The content of each file, keyed by its path relative to the fixtures
-        directory, with `/` as the separator.
-    """
+    """Render every fixture file, keyed by its path in the fixtures directory."""
     if TIMELINES.keys() != _VALID.keys():
         raise ValueError("every valid log needs its expected timelines, and only those")
     files = {"README.md": _render_readme()}
@@ -1591,8 +1562,7 @@ def render_fixtures() -> dict[str, str]:
 
 
 def _recorded_files(directory: Path) -> set[str]:
-    # Only files matching the recorder's suffixes count, so a file the
-    # recorder does not own is never reported or deleted.
+    # A file the recorder does not own is never reported or deleted.
     owned = [
         ("valid", f"*{VALID_SUFFIX}"),
         ("valid", f"*{TIMELINE_SUFFIX}"),
@@ -1612,16 +1582,7 @@ def _recorded_files(directory: Path) -> set[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Write the fixtures, or check that they are up to date.
-
-    Args:
-        argv: Command-line arguments without the program name. Defaults to
-            `sys.argv[1:]`.
-
-    Returns:
-        The process exit code: 0 on success, 1 when `--check` finds a stale,
-        missing or extra fixture.
-    """
+    """Write the fixtures, or with `--check` return 1 when one is out of date."""
     parser = argparse.ArgumentParser(
         prog="python -m tack_kit.contract.fixtures",
         description="Record the tack-kit contract's golden fixtures.",

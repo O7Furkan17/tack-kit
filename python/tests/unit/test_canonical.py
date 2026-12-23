@@ -8,8 +8,7 @@ def test_key_order_does_not_change_the_meaning() -> None:
 
 
 def test_a_whole_number_means_the_same_however_it_is_written() -> None:
-    # JSON does not tell 1 from 1.0 (CONTRACT.md §2.4), and RFC 8785 writes
-    # -0 as 0.
+    # RFC 8785 writes 1.0 as 1 and -0 as 0.
     assert intent_meaning("save", {"n": [1.0, -0.0]}) == intent_meaning(
         "save", {"n": [1, 0]}
     )
@@ -28,7 +27,7 @@ def test_an_absent_args_means_an_empty_object() -> None:
 
 
 def test_text_is_compared_code_point_for_code_point() -> None:
-    # The same word composed (NFC) and decomposed (NFD).
+    # Composed (NFC) and decomposed (NFD).
     assert text_meaning("caf\u00e9") != text_meaning("cafe\u0301")
 
 

@@ -1,12 +1,8 @@
 """Reader fixtures: what a client derives from a log, written out as data.
 
-Two kinds of files come from this module:
-
-- `valid/<name>.timeline.json`: the timeline (CONTRACT.md §5.9) a reader holds
-  after chosen records of the valid log `<name>`. The expectations are written
-  by hand, not computed, so they check a reader instead of echoing one.
-- `tolerance/<name>.json`: raw records, some of them broken, with the outcome a
-  reader gives each record (§2.6, §5.7) and the timeline it ends with.
+`valid/<name>.timeline.json` holds timelines of a valid log (CONTRACT.md §5.9);
+`tolerance/<name>.json` holds raw records with the outcome of each (§2.6, §5.7).
+Expectations are written by hand, so they check a reader instead of echoing one.
 """
 
 import json
@@ -25,8 +21,6 @@ Json = Any
 
 Result = Literal["applied", "skipped", "duplicate", "gap", "invalid", "unknown"]
 """What a reader does with one record."""
-
-# Timeline items --------------------------------------------------------------
 
 
 def _with_turn(item: dict[str, Json], turn: str | None) -> dict[str, Json]:
@@ -138,9 +132,6 @@ def _timeline(
     return timeline
 
 
-# Card contents ---------------------------------------------------------------
-
-
 def _actions(*actions: tuple[str, str, str]) -> list[Json]:
     return [{"id": i, "label": label, "role": role} for i, label, role in actions]
 
@@ -196,8 +187,6 @@ def _summarized(
         _card("card1", "confirm", view, card, "t1"),
     ]
 
-
-# Expected timelines of the valid logs ---------------------------------------
 
 Checkpoints = list[tuple[int, dict[str, Json]]]
 
@@ -1291,8 +1280,6 @@ def _() -> Checkpoints:
     ]
 
 
-# Tolerance fixtures ---------------------------------------------------------
-
 _TIME: Final = 1_764_000_000_000
 
 
@@ -1388,8 +1375,7 @@ class Outcome:
     """What a reader does with one record.
 
     Attributes:
-        result: How the record changes the reader's state.
-        reported: Whether the reader reports `invalid_event` for it.
+        reported: Whether the reader reports `invalid_event`.
         app: Whether the app's event callback receives the event.
     """
 
@@ -1405,13 +1391,7 @@ INVALID: Final = Outcome("invalid", reported=True)
 
 @dataclass(frozen=True)
 class Tolerance:
-    """One tolerance fixture.
-
-    Attributes:
-        description: The rules the fixture shows.
-        steps: Each raw record with the outcome a reader gives it.
-        timeline: The timeline after the last record.
-    """
+    """One tolerance fixture."""
 
     description: str
     steps: list[tuple[Json, Outcome]]
@@ -1430,8 +1410,6 @@ def _tolerance(name: str) -> Callable[[Callable[[], Tolerance]], None]:
 
 
 class _Steps:
-    """Raw records numbered in order, unless a step sets its own `seq`."""
-
     def __init__(self) -> None:
         self.steps: list[tuple[Json, Outcome]] = []
         self._next = 1
@@ -1444,8 +1422,7 @@ class _Steps:
 
     def record(self, record: Json, outcome: Outcome) -> None:
         self.steps.append((record, outcome))
-        # Only a record the reader takes at cursor + 1 moves the cursor; a
-        # duplicate, a gap and a record without a usable seq leave it.
+        # Only a record taken at cursor + 1 moves the cursor.
         if outcome.result in ("duplicate", "gap") or not isinstance(record, dict):
             return
         seq: object = cast("dict[str, object]", record).get("seq")
@@ -2257,35 +2234,18 @@ def _() -> Tolerance:
     )
 
 
-# Rendering -------------------------------------------------------------------
-
-
 def _dump(value: Json) -> str:
     return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
 
 
 def render_timeline(build: Callable[[], Checkpoints]) -> str:
-    """Render one valid log's expected timelines.
-
-    Args:
-        build: The registered expectation.
-
-    Returns:
-        The file content.
-    """
+    """Render one valid log's expected timelines."""
     checkpoints = [{"afterSeq": seq, "timeline": timeline} for seq, timeline in build()]
     return _dump({"checkpoints": checkpoints})
 
 
 def render_tolerance(build: Callable[[], Tolerance]) -> str:
-    """Render one tolerance fixture.
-
-    Args:
-        build: The registered fixture.
-
-    Returns:
-        The file content.
-    """
+    """Render one tolerance fixture."""
     tolerance = build()
     steps: list[Json] = []
     for record, outcome in tolerance.steps:
@@ -2303,9 +2263,5 @@ def render_tolerance(build: Callable[[], Tolerance]) -> str:
 
 
 def describe_tolerance() -> list[tuple[str, str]]:
-    """List each tolerance fixture with its description.
-
-    Returns:
-        `(name, description)` pairs in registration order.
-    """
+    """List each tolerance fixture with its description."""
     return [(name, build().description) for name, build in TOLERANCE.items()]

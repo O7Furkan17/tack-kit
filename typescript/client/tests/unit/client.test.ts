@@ -4,7 +4,7 @@ import { TackKitError, createChatClient } from '../../src/index.js';
 import { parseRetryAfter } from '../../src/transport.js';
 import { FakeServer, failure, json, settle } from '../support/fake-server.js';
 
-// The client's own contract version, so a test can play a later client.
+// Lets a test play a later client.
 const own = vi.hoisted(() => ({ version: '0.1.0' }));
 vi.mock('@tack-kit/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tack-kit/core')>()),
@@ -22,7 +22,6 @@ const conversation = {
   lastActiveAt: 1,
 };
 
-// The §13 example: every limit at its default, the optional limits off.
 const limits = {
   bodyMaxBytes: 65_536,
   textMaxChars: 4000,
@@ -267,8 +266,6 @@ describe('errors', () => {
         retryable: true,
       });
     }
-    // An error without an error body keeps its status, so the caller can
-    // still tell a refusal from an outage.
     expect(await rejection(proxy)).toMatchObject({
       code: 'network',
       status: 502,
@@ -304,7 +301,7 @@ describe('errors', () => {
     expect(parseRetryAfter('Tue Dec  1 10:00:00 2026', now)).toBe(
       5 * 86_400_000,
     );
-    // A two-digit year more than 50 years ahead is in the century before.
+    // More than 50 years ahead means the century before.
     expect(parseRetryAfter('Sunday, 06-Nov-94 08:49:37 GMT', now)).toBe(0);
   });
 
@@ -532,7 +529,6 @@ describe('the contract version', () => {
     const second = client.health();
     await settle();
     const call = server.take('GET', '/health');
-    // The default version is incompatible, but the server also serves ours.
     call.respond(
       json(
         200,
@@ -581,7 +577,6 @@ describe('/health', () => {
   it('is read from healthUrl as given, never joined to the base URL', async () => {
     const urls: string[] = [];
     const recording: typeof fetch = (input) => {
-      // The transport always passes the URL as a string.
       urls.push(input as string);
       return Promise.resolve(healthWith({}));
     };
@@ -606,8 +601,7 @@ describe('/health', () => {
       fetch: server.fetch,
     });
 
-    // The error body of contract/fixtures/http/health-unhealthy.json
-    // (`unavailable`) with no retryable: §9.2 makes it retryable by default.
+    // No `retryable`: the default of §9.2 applies.
     const first = client.health();
     await settle();
     server.take('GET', '/health').respond(
@@ -635,7 +629,6 @@ describe('/health', () => {
       fetch: server.fetch,
     });
 
-    // A response that comes first names a lower patch; /health still decides.
     const read = client.getConversation('c1');
     await settle();
     server.take('GET', '/conversations/c1').respond(json(200, conversation));
@@ -724,7 +717,6 @@ describe('/health', () => {
     };
 
     expect(await negotiated(['1.3.0', '1.2.1', '1.2.0'])).toBe('1.2.1');
-    // With none in its MAJOR.MINOR, the highest compatible one.
     expect(await negotiated(['1.1.4', '1.3.0', '2.0.0'])).toBe('1.3.0');
   });
 
@@ -799,8 +791,6 @@ describe('/health', () => {
       );
       expect(await read(rest), key).toBeUndefined();
     }
-    // The limits that are off by default are optional: an unusable one is
-    // read as absent.
     expect(
       await read({
         ...limits,
@@ -828,7 +818,6 @@ describe('page limits', () => {
     void client.getEvents('c1', { after: 0, limit: 0 });
     void client.getEvents('c1', { after: 0, limit: 20.5 });
     void client.getEvents('c1', { after: 0, limit: Number.NaN });
-    // A caller without types can pass a string.
     void client.getEvents('c1', { after: 0, limit: 'many' as never });
     void client.listConversations({ limit: 1000 });
     await settle();
@@ -906,7 +895,7 @@ describe('openStream', () => {
 
     const opened = client.openStream('c1', 0);
     await settle();
-    // A stream body, unlike a string, gives the response no Content-Type.
+    // A stream body, unlike a string, sets no Content-Type.
     server.take('GET', '/conversations/c1/stream?after=0').respond(
       new Response(new ReadableStream(), {
         status: 200,

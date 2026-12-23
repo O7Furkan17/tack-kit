@@ -1,7 +1,6 @@
-"""The tack-kit wire contract: every type that travels between server and client.
+"""The tack-kit wire contract, the source of the generated JSON Schema.
 
-The models here are the source of truth. `contract/schema/contract.schema.json`
-is generated from them by `python -m tack_kit.contract.export`.
+Regenerate it with `python -m tack_kit.contract.export`.
 """
 
 from tack_kit.contract.cards import (

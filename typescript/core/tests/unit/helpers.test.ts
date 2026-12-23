@@ -50,7 +50,7 @@ describe('isCompatibleContract', () => {
     ['0.1.0\n', '0.1.0', false],
     [' 0.1.0', '0.1.0', false],
     ['+1.0.0', '1.0.0', false],
-    // Each part is past 2^53, where Number would round both to one value.
+    // Past 2^53, where Number would round both to one value.
     ['9007199254740993.1.0', '9007199254740992.1.0', false],
   ])('%s and %s: %s', (a, b, expected) => {
     expect(isCompatibleContract(a, b)).toBe(expected);
@@ -86,7 +86,7 @@ describe('parseContractVersion', () => {
 });
 
 describe('defaultHttpErrorRetryable', () => {
-  // Every row of CONTRACT.md §9.2, plus a code the contract does not define.
+  // CONTRACT.md §9.2, plus an unknown code.
   it.each([
     ['contract_unsupported', false],
     ['unauthorized', false],

@@ -1,10 +1,6 @@
 """HTTP fixtures: what a server answers and appends, written out as data.
 
-Each `contract/fixtures/http/<name>.json` file describes a server (settings and
-the app it runs), the conversations it holds before the first step, and steps:
-clock moves, handler behaviour and exchanges. An exchange is a request, the
-response the server must give and the records it must append. The expected
-responses and records are written by hand here, so a server is checked against
+Expected responses and records are written by hand, so a server is checked against
 the contract, not against its own output (CONTRACT.md §10).
 """
 
@@ -62,8 +58,6 @@ from tack_kit.contract.wire import CONTRACT_VERSION, TurnSeconds
 HTTP_SUFFIX: Final = ".json"
 """The file suffix of an HTTP fixture."""
 
-# The file format -------------------------------------------------------------
-
 
 class _Format(BaseModel):
     model_config = ConfigDict(
@@ -77,26 +71,14 @@ class _Format(BaseModel):
 
 
 class Cors(_Format):
-    """The CORS allowlist of the server (CONTRACT.md §7.10).
-
-    Attributes:
-        origins: The allowed origins.
-        credentials: Whether the server allows credentials.
-    """
+    """The CORS allowlist of the server (CONTRACT.md §7.10)."""
 
     origins: list[str]
     credentials: bool
 
 
 class Settings(_Format):
-    """The server settings a fixture changes.
-
-    Attributes:
-        limits: Changed limits or per-caller limits turned on, keyed as
-            `/health` publishes them (CONTRACT.md §2.7).
-        lease_ttl_ms: The lease TTL (§5.3 rule 11), which is not published.
-        cors: The CORS allowlist.
-    """
+    """The server settings a fixture changes."""
 
     limits: dict[str, int] | None = None
     lease_ttl_ms: int | None = None
@@ -107,14 +89,8 @@ class Intent(_Format):
     """An intent the fake app registers.
 
     Attributes:
-        name: The intent name.
-        scopes: The scopes where the app accepts it without a capability, or
-            `"*"` for every scope.
-        needs_capability: True when only a listed capability makes it visible
-            (CONTRACT.md §2.9 rule 5); `scopes` is then not used.
-        max_seconds: The duration the app gives the intent's turns
-            (CONTRACT.md §2.7): it is the duration when the request names
-            none, and it shortens a longer one the request names.
+        scopes: Where it is accepted without a capability; `"*"` is everywhere.
+        needs_capability: Only a listed capability makes it visible (§2.9 rule 5).
     """
 
     name: str
@@ -124,30 +100,19 @@ class Intent(_Format):
 
 
 class CardKind(_Format):
-    """A card kind the fake app registers. Its `args` check accepts everything.
-
-    Attributes:
-        kind: The card kind.
-        actions: The actions of its cards.
-    """
+    """A card kind the fake app registers. Its `args` check accepts everything."""
 
     kind: str
     actions: list[CardAction]
 
 
 class App(_Format):
-    """The fake app a fixture's server runs. Every key is optional.
+    """The fake app a fixture's server runs.
 
     Attributes:
-        callers: The caller id each bearer token authenticates. Default
-            `{"tok-alice": "alice", "tok-bob": "bob"}`.
-        denied_scopes: The scopes the scope check denies; all others pass.
-        intents: The intents the app registers.
-        capabilities: The capabilities listed per scope and caller.
-        card_kinds: The card kinds the app registers. An answer's summary is
-            the chosen action's label followed by a full stop.
+        callers: The caller id by bearer token; `tok-alice` and `tok-bob` by default.
+        card_kinds: An answer's summary is the action's label and a full stop.
         title: What the title hook returns.
-        healthy: What the health probe returns. Default true.
     """
 
     callers: dict[str, str] | None = None
@@ -160,16 +125,7 @@ class App(_Format):
 
 
 class SeedConversation(_Format):
-    """A conversation that exists before the first step.
-
-    Attributes:
-        id: The conversation id.
-        scope: Its scope.
-        caller: The caller who owns it.
-        created_at: Its `createdAt`.
-        context: Its `context`.
-        archived: Whether it is archived.
-    """
+    """A conversation that exists before the first step."""
 
     id: str
     scope: str
@@ -182,12 +138,8 @@ class SeedConversation(_Format):
 class Seed(_Format):
     """A seeded conversation and its committed log.
 
-    An open run in a seeded log has no live handler, and its lease expired
-    before the first step and before the run's deadline.
-
-    Attributes:
-        conversation: The conversation.
-        log: A `valid/<name>.records.jsonl` path, or the records themselves.
+    An open run in it has no handler, and its lease expired before the first step.
+    `log` is a `valid/<name>.records.jsonl` path or the records.
     """
 
     conversation: SeedConversation
@@ -195,21 +147,7 @@ class Seed(_Format):
 
 
 class Request(_Format):
-    """One request, sent exactly as written.
-
-    At most one of `body`, `body_text` and `body_base64` is present; with none
-    the request has no body.
-
-    Attributes:
-        method: The HTTP method.
-        path: The raw path and query.
-        headers: The header lines; a list sends one line per value.
-        body: A JSON body.
-        body_text: A body sent as these characters in UTF-8, since some
-            requests are malformed on purpose.
-        body_base64: A body sent as these bytes, for bytes that are not
-            UTF-8 text.
-    """
+    """One request, sent exactly as written, with at most one kind of body."""
 
     method: str
     path: str
@@ -230,18 +168,8 @@ class Response(_Format):
     """The response a server must give.
 
     Attributes:
-        status: The status code.
-        headers: Headers that must be present; names compare
-            case-insensitively, values exactly.
-        absent_headers: Headers that must not be present.
-        body: The exact JSON body.
-        error: The code of an error body (CONTRACT.md §9); its `message` may
-            be any safe text, and its `retryable` is absent or the §9.2
-            default.
-        body_text: The text of a stream body, read until the server closes
-            it. It holds no `retry:` line and no comment line; a server's body
-            matches when it is this text once its optional leading `retry:`
-            line (§8.3) and its comment lines (§8.5) are removed.
+        error: The code of an error body; any safe `message` matches.
+        body_text: A stream body without `retry:` and comment lines.
     """
 
     status: int
@@ -253,17 +181,7 @@ class Response(_Format):
 
 
 class Exchange(_Format):
-    """A request, the response to it and the appends it committed.
-
-    Attributes:
-        request: The request.
-        response: The expected response.
-        appended: The appends committed from the time the request is sent
-            until the server is idle, `finish` handlers included, in commit
-            order. Each append is the non-empty list of the records committed
-            together, in compact form. A `RUN_ERROR` message matches any safe
-            text.
-    """
+    """A request, its response and the appends it committed, in commit order."""
 
     request: Request
     response: Response
@@ -271,11 +189,7 @@ class Exchange(_Format):
 
 
 class ClockStep(_Format):
-    """Moves the scripted clock forward.
-
-    Attributes:
-        clock: The new time, in ms; never earlier than the current one.
-    """
+    """Moves the scripted clock forward."""
 
     clock: int
 
@@ -283,26 +197,15 @@ class ClockStep(_Format):
 class HandlerStep(_Format):
     """Sets what each handler dispatched from now on does.
 
-    Attributes:
-        handler: `idle` blocks until its run ends and keeps its lease: when the
-            clock moves, the replay heartbeats for it often enough that the
-            lease never expires. `dead` never writes or heartbeats, so its
-            lease expires one TTL after its `RUN_STARTED` was written.
-            `finish` ends its run with `RUN_FINISHED{success}` at once.
-            `steer` blocks and keeps its lease like `idle`; when a send now
-            asks it to, it takes the queued text turns at once, in one
-            append (CONTRACT.md §5.2).
+    `idle` blocks and keeps its lease, `dead` never writes or heartbeats, `finish`
+    ends its run at once, and `steer` is `idle` but takes sent turns when asked.
     """
 
     handler: Literal["idle", "dead", "finish", "steer"]
 
 
 class ExchangeStep(_Format):
-    """One exchange.
-
-    Attributes:
-        exchange: The exchange.
-    """
+    """One exchange."""
 
     exchange: Exchange
 
@@ -311,15 +214,9 @@ class HttpFixture(_Format):
     """One HTTP fixture file.
 
     Attributes:
-        description: What the file shows.
         rules: The CONTRACT.md sections it pins.
-        settings: The server settings it changes.
-        app: The fake app.
-        ids: The ids the server mints, in the order they first appear in
-            appended records and response bodies.
+        ids: The ids the server mints, in the order they first appear.
         clock: Where the scripted clock starts, in ms.
-        seed: The conversations that exist before the first step.
-        steps: The steps, in order.
     """
 
     description: str
@@ -332,8 +229,6 @@ class HttpFixture(_Format):
     steps: list[ClockStep | HandlerStep | ExchangeStep]
 
 
-# Building blocks -------------------------------------------------------------
-
 Json = Any
 """A JSON value as written to a fixture."""
 
@@ -345,13 +240,11 @@ _Append = tuple[int, Sequence[ChatEvent]]
 
 @dataclass(frozen=True)
 class _Text:
-    # A request body sent as these characters, not as JSON.
     text: str
 
 
 @dataclass(frozen=True)
 class _Base64:
-    # A request body sent as these bytes, given in base64.
     data: str
 
 
@@ -361,8 +254,7 @@ _ALICE: Final = "tok-alice"
 _BOB: Final = "tok-bob"
 _NONE: Final = object()
 
-# Built with chr() so this file holds no invisible character and no escape
-# that an editor could turn into one.
+# chr() keeps an escape an editor could rewrite out of this file.
 _BS: Final = chr(92)
 _E_ACUTE: Final = chr(0xE9)
 _GRIN: Final = chr(0x1F600)
@@ -380,7 +272,7 @@ _LIMITS: Final[dict[str, Json]] = {
     "streamMaxSeconds": 300,
 }
 
-# The duration of a turn when no one names one (`turnDefaultSeconds`).
+# `turnDefaultSeconds`.
 _SECONDS: Final = 600
 
 _SAVE: Final = [
@@ -450,7 +342,7 @@ def _text(
     *,
     seconds: int = _SECONDS,
 ) -> list[ChatEvent]:
-    # The acceptance append of a text turn while no run is open (§5.2).
+    # Accepted while no run is open (§5.2).
     info = TextSource(client_turn_id=client_turn_id, max_seconds=seconds)
     return [_started(conv, turn, info), *_user(message_id, text)]
 
@@ -558,7 +450,7 @@ def _health(**lowered: int) -> dict[str, Json]:
 
 
 def _frames(records: Sequence[dict[str, Json]]) -> str:
-    # The SSE frames of §8.3: the data line is the record's event, compact.
+    # The SSE frames of §8.3.
     def data(record: dict[str, Json]) -> str:
         return json.dumps(record["event"], separators=(",", ":"), ensure_ascii=False)
 
@@ -662,8 +554,6 @@ def _err(
 
 
 class _Builder:
-    """Collects one fixture. Records are stamped with the time given."""
-
     def __init__(
         self,
         logs: ValidLog,
@@ -747,8 +637,7 @@ class _Builder:
     def _stamp(
         self, conv: str, timestamp: int, events: Sequence[ChatEvent]
     ) -> list[dict[str, Json]]:
-        # The expected timestamp is always written by the author; this only
-        # refuses one that goes back, which no server writes (§2.4).
+        # A timestamp never goes back (§2.4).
         assert timestamp >= self._last[conv], "a timestamp never decreases"
         self._last[conv] = timestamp
         records: list[dict[str, Json]] = []
@@ -799,9 +688,6 @@ def _http(
         HTTP[name] = build
 
     return register
-
-
-# Version negotiation and health ----------------------------------------------
 
 
 @_http("health")
@@ -864,8 +750,6 @@ def _(logs: ValidLog) -> dict[str, Json]:
         )
     return f.build()
 
-
-# Methods, paths and CORS -------------------------------------------------------
 
 _ORIGIN: Final = "https://app.example"
 _PREFLIGHT_HEADERS: Final = {
@@ -978,12 +862,8 @@ def _(logs: ValidLog) -> dict[str, Json]:
     return f.build()
 
 
-# Request bodies and queries --------------------------------------------------
-
-
 def _nested(levels: int, *, extra: bool = False) -> Json:
-    # Objects and arrays alternate; the innermost container holds a scalar
-    # and, with `extra`, one more empty array.
+    # The innermost container holds a scalar and, with `extra`, an empty array.
     if levels == 1:
         return {"v": 1, "e": []} if extra else {"v": 1}
     inner = _nested(levels - 1, extra=extra)
@@ -991,7 +871,7 @@ def _nested(levels: int, *, extra: bool = False) -> Json:
 
 
 def _note(prefix: str, size: int) -> dict[str, Json]:
-    # {"note":"<prefix><x...>"} written compact is 11 bytes plus the note.
+    # The compact JSON is 11 bytes plus the note.
     return {"note": prefix + "x" * size}
 
 
@@ -1075,7 +955,7 @@ def _(logs: ValidLog) -> dict[str, Json]:
             ),
         ),
     )
-    # A line feed counts as its short escape, two bytes, not as six.
+    # A line feed counts as its two-byte escape.
     f.mint("t5")
     newline = _pretty_turn("k8", "Newline.", _note("\n", 16371))
     f.exchange(
@@ -1128,8 +1008,7 @@ def _(logs: ValidLog) -> dict[str, Json]:
             _err(415, "unsupported_media_type"),
         )
     f.exchange(_post(turns, _Text("")), _err(415, "unsupported_media_type"))
-    # RFC 9110 allows an empty parameter, so this media type is JSON and the
-    # broken body, not the header, decides the answer.
+    # RFC 9110 allows an empty parameter, so the broken body decides.
     f.exchange(
         _post(turns, _Text("{"), content_type="application/json;"),
         _err(422, "invalid_request"),
@@ -1278,9 +1157,6 @@ def _(logs: ValidLog) -> dict[str, Json]:
         _err(409, "conversation_archived"),
     )
     return f.build()
-
-
-# Conversations ---------------------------------------------------------------
 
 
 @_http("conversations")
@@ -1440,9 +1316,6 @@ def _(logs: ValidLog) -> dict[str, Json]:
     f.exchange(_get("/conversations", token=_BOB), _ok(200, _list(body("bb", "s1"))))
     f.exchange(_get("/conversations?scope=s2", token=_BOB), _ok(200, _list()))
     return f.build()
-
-
-# Limits ------------------------------------------------------------------------
 
 
 @_http("limits")
@@ -1634,8 +1507,6 @@ def _(logs: ValidLog) -> dict[str, Json]:
     return f.build()
 
 
-# Intents -----------------------------------------------------------------------
-
 _SUMMARIZE_CAPABILITY: Final[dict[str, Json]] = {
     "id": "summarize",
     "label": "Summarize this page",
@@ -1793,9 +1664,6 @@ def _(logs: ValidLog) -> dict[str, Json]:
         f.records("c1", _finished("c1", "t7")),
     )
     return f.build()
-
-
-# Cancel, archive and recovery --------------------------------------------------
 
 
 @_http("cancel-matrix")
@@ -1978,7 +1846,7 @@ def _(logs: ValidLog) -> dict[str, Json]:
             *_user("u3", "And the total."),
         ),
     )
-    # The response was lost and the client sends the request again.
+    # The response was lost, so the client asks again.
     f.exchange(send_now("t3"), _ok(200, _cancel_result("t3", "running")))
     f.exchange(send_now("t2"), _ok(200, _cancel_result("t2", "running")))
     f.handler("steer")
@@ -2008,7 +1876,7 @@ def _(logs: ValidLog) -> dict[str, Json]:
         ),
     )
     f.exchange(send_now("t6"), _ok(200, _cancel_result("t6", "running")))
-    # A steered turn is cancelled with the run it joined (§5.4 rule 12).
+    # Cancelled with the run it joined (§5.4 rule 12).
     f.at(f.now + 100)
     f.exchange(
         _post("/conversations/c1/turns/t5/cancel", {}),
@@ -2022,8 +1890,7 @@ def _(logs: ValidLog) -> dict[str, Json]:
 
 
 def _open_run(conv: str, *queued: Sequence[ChatEvent]) -> Sequence[_Append]:
-    # Turn t1 is running with message a1 open; each entry of `queued` is one
-    # acceptance append.
+    # Turn t1 is running with message a1 open.
     appends = [
         (_T + 100, _text(conv, "t1", "k1", "u1", "Summarize the release notes.")),
         (_T + 200, [_start("a1")]),
@@ -2318,8 +2185,6 @@ def _(logs: ValidLog) -> dict[str, Json]:
     return f.build()
 
 
-# Events and stream -------------------------------------------------------------
-
 _STREAM_HEADERS: Final = {
     "Content-Type": "text/event-stream; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
@@ -2505,37 +2370,16 @@ def _(logs: ValidLog) -> dict[str, Json]:
     return f.build()
 
 
-# Rendering -------------------------------------------------------------------
-
-
 def render_http(build: Callable[[ValidLog], dict[str, Json]], logs: ValidLog) -> str:
-    """Render one HTTP fixture exactly as it is committed.
-
-    Args:
-        build: The fixture's builder.
-        logs: Returns the records of a valid log by its name.
-
-    Returns:
-        The file's content.
-    """
+    """Render one HTTP fixture exactly as it is committed."""
     fixture = HttpFixture.model_validate_json(json.dumps(build(logs)))
     data = fixture.model_dump(mode="json", exclude_unset=True)
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
 def describe_http(logs: ValidLog) -> list[tuple[str, str]]:
-    """List each HTTP fixture with its description, for the fixtures README.
-
-    Args:
-        logs: Returns the records of a valid log by its name.
-
-    Returns:
-        Pairs of fixture name and description, in registration order.
-    """
+    """List each HTTP fixture with its description, for the fixtures README."""
     return [(name, build(logs)["description"]) for name, build in HTTP.items()]
-
-
-# Run durations ---------------------------------------------------------------
 
 
 def _say(client_turn_id: str, seconds: int = _SECONDS) -> TextSource:

@@ -5,7 +5,7 @@ import { defineProject } from 'vitest/config';
 export default defineProject({
   resolve: {
     alias: {
-      // The sources of the sibling package, so tests need no build first.
+      // The sibling's sources, so tests need no build first.
       '@tack-kit/core': fileURLToPath(
         new URL('../core/src/index.ts', import.meta.url),
       ),

@@ -1,8 +1,7 @@
 """Wakes the readers of a conversation when its log grows.
 
-A wake carries no data: a woken reader reads the store again. A reader takes
-the generation before it reads, so a publish that lands between its read and
-its wait is never lost.
+Take the generation before reading the store, so that a publish between the read
+and the wait is not lost.
 """
 
 import asyncio
@@ -15,45 +14,23 @@ class Notifier(Protocol):
     """Tells the readers of a conversation that its log changed."""
 
     def publish(self, conversation_id: str) -> None:
-        """Wake every reader of a conversation.
-
-        Args:
-            conversation_id: The conversation whose log changed.
-        """
+        """Wake every reader of a conversation."""
         ...
 
     def generation(self, conversation_id: str) -> int:
-        """The conversation's count of publishes.
-
-        Args:
-            conversation_id: The conversation.
-
-        Returns:
-            A number that grows with each publish.
-        """
+        """The conversation's count of publishes."""
         ...
 
     async def wait(self, conversation_id: str, seen: int, deadline_ms: int) -> int:
         """Wait until the generation moves past `seen` or the deadline comes.
 
-        Args:
-            conversation_id: The conversation.
-            seen: The generation the reader took before its last read.
-            deadline_ms: When to stop waiting, on the server's clock.
-
-        Returns:
-            The generation when the wait ends; `seen` when it timed out.
-            Returns at once when the generation already differs from `seen`.
+        Returns the generation at that time; `seen` means the wait timed out.
         """
         ...
 
 
 class LocalNotifier:
-    """Wakes the readers in this process.
-
-    Args:
-        clock: The clock deadlines are measured on.
-    """
+    """Wakes the readers in this process."""
 
     def __init__(self, clock: Clock) -> None:
         self._clock = clock
@@ -66,39 +43,18 @@ class LocalNotifier:
         return sum(len(waiters) for waiters in self._waiters.values())
 
     def publish(self, conversation_id: str) -> None:
-        """Wake every reader of a conversation.
-
-        Args:
-            conversation_id: The conversation whose log changed.
-        """
+        """Wake every reader of a conversation."""
         self._generations[conversation_id] = self.generation(conversation_id) + 1
         for waiter in self._waiters.pop(conversation_id, ()):
             if not waiter.done():
                 waiter.set_result(None)
 
     def generation(self, conversation_id: str) -> int:
-        """The conversation's count of publishes.
-
-        Args:
-            conversation_id: The conversation.
-
-        Returns:
-            The number of publishes so far.
-        """
+        """The conversation's count of publishes."""
         return self._generations.get(conversation_id, 0)
 
     async def wait(self, conversation_id: str, seen: int, deadline_ms: int) -> int:
-        """Wait until the generation moves past `seen` or the deadline comes.
-
-        Args:
-            conversation_id: The conversation.
-            seen: The generation the reader took before its last read.
-            deadline_ms: When to stop waiting, on the server's clock.
-
-        Returns:
-            The generation when the wait ends; `seen` when it timed out.
-            Returns at once when the generation already differs from `seen`.
-        """
+        """Wait until the generation moves past `seen` or the deadline comes."""
         if self.generation(conversation_id) != seen:
             return self.generation(conversation_id)
         woken: asyncio.Future[None] = asyncio.get_running_loop().create_future()

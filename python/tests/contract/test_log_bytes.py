@@ -1,9 +1,4 @@
-"""The bytes the server writes for records, event pages and stream frames.
-
-They must equal the models' own serialization and the recorded fixtures
-(CONTRACT.md §3.2, §7.6, §8.3, §8.8), so /events and the stream carry the
-same bytes for every record.
-"""
+"""The bytes the server writes for records, event pages and stream frames."""
 
 import json
 from pathlib import Path

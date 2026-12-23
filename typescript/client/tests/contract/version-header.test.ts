@@ -11,8 +11,7 @@ interface Exchange {
   response: { headers?: Record<string, string> };
 }
 
-// The contract header's name as the server's own fixture spells it, so a
-// rename on one side of the wire fails here (§7.0 header reading).
+// Read from the server's fixture, so a rename on one side fails here.
 const fixture = JSON.parse(
   readFileSync(
     fileURLToPath(

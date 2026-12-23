@@ -1,10 +1,5 @@
-// Generates the contract's TypeScript types for @tack-kit/core from the JSON
-// Schema that the Python models export.
-//
+// Generates @tack-kit/core's contract types from the JSON Schema.
 // Usage: node scripts/generate-contract-types.js [--check]
-//
-// With --check, nothing is written and the process exits with status 1 when
-// the committed file differs from what the schema produces.
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, relative } from 'node:path';
@@ -42,9 +37,7 @@ if (version === undefined) {
 }
 
 for (const definition of Object.values(schema.$defs)) {
-  // json2ts turns a closed object without properties into `{}`, which in
-  // TypeScript accepts any non-null value. Record<string, never> keeps the
-  // "exactly {}" meaning the schema states.
+  // In TypeScript, `{}` would accept any non-null value.
   if (
     definition.type === 'object' &&
     definition.additionalProperties === false &&
@@ -54,21 +47,17 @@ for (const definition of Object.values(schema.$defs)) {
   }
 }
 
-// The root's description tells schema users which definition to validate
-// against; on the TypeScript side there is no root type for it to describe.
 const compiledSchema = { ...schema };
 delete compiledSchema.description;
 
 const generated = await compile(compiledSchema, ROOT_NAME, {
   bannerComment: '',
   cwd: dirname(schemaPath),
-  // The repository's Prettier formats the result below, so the output follows
-  // the same style as hand-written code.
   format: false,
-  // The root is only a container for $defs; this emits every definition.
+  // Emits every definition, not only the referenced ones.
   unreachableDefinitions: true,
   additionalProperties: false,
-  // Without this, a bounded array becomes a union of tuples, one per length.
+  // Otherwise a bounded array becomes a union of tuples.
   maxItems: -1,
 });
 
@@ -77,7 +66,7 @@ const prettierOptions = {
   filepath: outputPath,
 };
 
-// Formatting first gives the clean-up below one predictable layout to match.
+// Formatted first, so the clean-up below has one layout to match.
 const body = stripRootArtifacts(await format(generated, prettierOptions));
 
 const versionDeclaration = `/**
@@ -109,17 +98,12 @@ if (flags.check) {
 }
 
 /**
- * Removes what json2ts emits for the schema's root, which is not a wire type:
- * the empty root interface and the note it adds to every definition's
- * comment.
- *
- * @param code - The json2ts output.
- * @returns The output without the root's artifacts.
+ * Removes what json2ts emits for the schema's root, which is not a wire type.
  */
 function stripRootArtifacts(code) {
   const rootInterface = `export interface ${ROOT_NAME} {}\n`;
   if (!code.includes(rootInterface)) {
-    // A json2ts upgrade changed its output; fail rather than ship the root.
+    // Fail rather than ship the root when a json2ts upgrade changes its output.
     throw new Error(`json2ts output has no empty ${ROOT_NAME} interface`);
   }
   const note = `This interface was referenced by \`${ROOT_NAME}\`'s JSON-Schema\n \\* via the \`definition\` "\\w+"\\.`;
@@ -129,12 +113,6 @@ function stripRootArtifacts(code) {
     .replace(new RegExp(`\\n \\*\\n \\* ${note}`, 'g'), '');
 }
 
-/**
- * Tells whether a file system error means the file does not exist.
- *
- * @param error - A rejection from a file system call.
- * @returns Whether the error is ENOENT.
- */
 function isNotFound(error) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }

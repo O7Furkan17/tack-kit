@@ -2,46 +2,30 @@ import { setImmediate } from 'node:timers';
 
 import { vi } from 'vitest';
 
-/** One request the code under test has sent and the test has not answered. */
 export interface Call {
   readonly method: string;
   readonly url: URL;
   readonly headers: Headers;
   readonly body: unknown;
   readonly signal: AbortSignal | undefined;
-  /** Answers the request. */
   respond(response: Response): void;
-  /** Fails the request as a dropped connection does. */
   fail(): void;
   /** Answers with an open SSE response the test then writes to. */
   stream(): StreamHandle;
 }
 
-/** The server end of an open SSE response. */
 export interface StreamHandle {
-  /** Writes raw text. */
   write(text: string): void;
-  /** Writes raw bytes. */
   bytes(bytes: Uint8Array): void;
-  /** Writes one record frame as a server does (CONTRACT.md §8.3). */
+  /** Writes one record frame (CONTRACT.md §8.3). */
   record(seq: number, event: unknown): void;
-  /** Closes the response, as a server may at any frame boundary. */
   close(): void;
-  /** Breaks the connection. */
   drop(): void;
 }
 
 const BASE = 'https://chat.test/api';
 const VERSION = '0.1.0';
 
-/**
- * Builds a JSON response that carries the contract version header.
- *
- * @param status - The HTTP status.
- * @param body - The JSON body.
- * @param headers - Headers to add or replace.
- * @returns The response.
- */
 export function json(
   status: number,
   body: unknown,
@@ -57,14 +41,6 @@ export function json(
   });
 }
 
-/**
- * Builds an error response (CONTRACT.md §9.1).
- *
- * @param status - The HTTP status.
- * @param code - The error code.
- * @param headers - Headers to add or replace.
- * @returns The response.
- */
 export function failure(
   status: number,
   code: string,
@@ -73,21 +49,13 @@ export function failure(
   return json(status, { code, message: `Refused: ${code}.` }, headers);
 }
 
-/**
- * Lets every promise and stream callback that is ready run. Timers are
- * faked in these tests, so this never moves time.
- */
+/** Runs everything that is ready. Timers are faked, so time does not move. */
 export async function settle(): Promise<void> {
   for (let round = 0; round < 6; round += 1) {
     await new Promise((resolve) => setImmediate(resolve));
   }
 }
 
-/**
- * Moves the faked clock and lets the code that woke up run.
- *
- * @param ms - The time to pass.
- */
 export async function advance(ms: number): Promise<void> {
   await vi.advanceTimersByTimeAsync(ms);
   await settle();
@@ -96,7 +64,6 @@ export async function advance(ms: number): Promise<void> {
 /** A `fetch` that hands every request to the test. */
 export class FakeServer {
   readonly baseUrl = BASE;
-  /** The paths of every request sent so far, with their query. */
   readonly sent: string[] = [];
   /** When false, `/health` requests wait for the test like any other. */
   answerHealth = true;
@@ -138,7 +105,6 @@ export class FakeServer {
     });
   };
 
-  /** The paths of the requests that wait for an answer. */
   get pending(): string[] {
     return this.waiting.map(
       (call) =>
@@ -147,13 +113,7 @@ export class FakeServer {
     );
   }
 
-  /**
-   * Takes the oldest waiting request, which must be for `path`.
-   *
-   * @param method - The expected method.
-   * @param path - The expected path with its query, relative to the base URL.
-   * @returns The request.
-   */
+  /** Takes the oldest waiting request, which must match. */
   take(method: 'GET' | 'POST', path: string): Call {
     const call = this.waiting.shift();
     const actual =
@@ -178,7 +138,6 @@ function openStream(
     start(started) {
       controller = started;
     },
-    // The client cancelled the body: later writes go nowhere.
     cancel() {
       ended = true;
     },

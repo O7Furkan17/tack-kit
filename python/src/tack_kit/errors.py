@@ -12,10 +12,7 @@ from tack_kit.contract import ErrorBody
 class ErrorSpec:
     """How the server answers with one error code.
 
-    Attributes:
-        status: The HTTP status.
-        message: A fixed English message that is safe to show users. It never
-            holds input values or exception text (§9.1).
+    `message` is fixed and safe to show users (§9.1).
     """
 
     status: int
@@ -71,19 +68,10 @@ RUN_ERRORS: Final[Mapping[str, str]] = MappingProxyType(
 
 
 class TackKitError(Exception):
-    """An error the server answers with a §9.2 code.
-
-    Attributes:
-        code: The error code.
-        status: The HTTP status for the code.
-        message: The code's fixed message.
-    """
+    """An error the server answers with a §9.2 code."""
 
     def __init__(self, code: str) -> None:
         """Create the error for a code.
-
-        Args:
-            code: A code of §9.2.
 
         Raises:
             ValueError: If the code is not one of §9.2.
@@ -100,13 +88,6 @@ class TackKitError(Exception):
 def error_body(error: TackKitError) -> ErrorBody:
     """The body of the error response.
 
-    `retryable` is left out, so the client applies the code's default from
-    §9.2; no code here departs from its default.
-
-    Args:
-        error: The error to answer with.
-
-    Returns:
-        The error body.
+    `retryable` is left out, so the client applies the code's default (§9.2).
     """
     return ErrorBody(code=error.code, message=error.message)

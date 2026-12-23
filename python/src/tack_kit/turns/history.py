@@ -13,17 +13,7 @@ _PAGE = 1_000
 async def build_history(
     store: Store, conversation_id: str, max_messages: int
 ) -> tuple[HistoryItem, ...]:
-    """Read the conversation's messages from its log.
-
-    Args:
-        store: Where the log is.
-        conversation_id: The conversation.
-        max_messages: Most messages to return; the latest are kept.
-
-    Returns:
-        The messages, oldest first. An answer whose run was cancelled or
-        failed is marked interrupted.
-    """
+    """Read the conversation's latest messages from its log, oldest first."""
     runs: dict[str, bool] = {}
     order: list[str] = []
     messages: dict[str, tuple[Literal["user", "assistant"], str, list[str]]] = {}

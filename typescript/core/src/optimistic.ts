@@ -1,8 +1,8 @@
 import type { Timeline, TimelineItem } from './timeline.js';
 
 /**
- * A turn this tab has sent but the log does not show yet. It is client state
- * (CONTRACT.md §4.1): the log matches it through `clientTurnId`.
+ * A turn this tab has sent but the log does not show yet, matched by
+ * `clientTurnId` (CONTRACT.md §4.1).
  */
 export interface OptimisticTurn {
   readonly clientTurnId: string;
@@ -18,23 +18,9 @@ export interface OptimisticItem extends OptimisticTurn {
 }
 
 /**
- * Appends the turns the log does not show yet after the timeline's rows. A
- * turn disappears from the result as soon as a `RUN_STARTED` or
- * `tack-kit.turn_queued` with its `clientTurnId` is applied, so the real item
- * replaces it even when the stream is faster than the `POST` response.
- *
- * The caller keeps `turns`. When the `POST` fails, it removes the turn. When
- * the `POST` succeeds, it keeps the turn, because the response usually
- * arrives before the stream shows the turn and removing it then would empty
- * the row. It also needs a signal of its own to give a turn up, such as a
- * timeout: a `RUN_STARTED` or `turn_queued` that fails to decode never puts
- * its `clientTurnId` into `timeline.clientTurns`, so this function alone
- * would draw that turn forever.
- *
- * @param timeline - The current timeline.
- * @param turns - The turns this tab has sent and not yet seen in the log.
- * @returns `timeline.items` itself when every turn is in the log, otherwise a
- *   new array.
+ * Appends the turns the log does not show yet after the timeline's rows. Drop a
+ * turn from `turns` when its `POST` fails or it times out, not when it
+ * succeeds.
  */
 export function withOptimisticTurns(
   timeline: Timeline,

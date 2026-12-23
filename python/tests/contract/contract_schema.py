@@ -14,17 +14,13 @@ SCHEMA: dict[str, Any] = json.loads(
     (CONTRACT_DIR / "schema/contract.schema.json").read_text(encoding="utf-8")
 )
 
-# Matches a `$` at the end of a pattern unless it is escaped.
 _TRAILING_ANCHOR = re.compile(r"(?<!\\)\$\Z")
 
 
 def _ecma_pattern(
     validator: Validator, pattern: str, instance: object, schema: object
 ) -> Iterator[ValidationError]:
-    # JSON Schema patterns are ECMA-262 regexes, where `$` matches only at the
-    # end of the input. Python's `$` also matches before a final "\n", so
-    # `re.search` alone would accept an id such as "m\n" that Ajv and the
-    # models refuse.
+    # Python's `$` also matches before a final newline; ECMA-262's does not.
     if "$" in _TRAILING_ANCHOR.sub("", pattern):
         raise ValueError(f"pattern uses $ other than as its end anchor: {pattern}")
     anchored = _TRAILING_ANCHOR.sub(r"\\Z", pattern)
@@ -32,7 +28,6 @@ def _ecma_pattern(
         yield ValidationError(f"{instance!r} does not match {pattern!r}")
 
 
-# The stubs leave `extend` untyped; it returns a validator class.
 _EcmaValidator = cast(
     "type[Validator]",
     validators.extend(  # pyright: ignore[reportUnknownMemberType]
@@ -42,14 +37,7 @@ _EcmaValidator = cast(
 
 
 def schema_validator(definition: str) -> Validator:
-    """Return a validator for one definition of contract.schema.json.
-
-    Args:
-        definition: The name under `$defs`, such as `EventRecord`.
-
-    Returns:
-        A Draft 2020-12 validator whose `pattern` keyword follows ECMA-262.
-    """
+    """Return a validator for one definition whose patterns follow ECMA-262."""
     return _EcmaValidator(
         {
             "$schema": SCHEMA["$schema"],

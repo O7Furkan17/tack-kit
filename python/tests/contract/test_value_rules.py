@@ -20,7 +20,7 @@ _CARD = (
     '"label":"Yes","role":"primary"}],"data":{"n":%s}}}}'
 )
 
-# Each app-owned JSON field (CONTRACT.md §2.2), with `%s` where a number goes.
+# `%s` marks where a number goes (CONTRACT.md §2.2).
 APP_JSON: dict[str, tuple[type[WireModel], str]] = {
     "custom-value": (
         EventRecord,
@@ -39,18 +39,18 @@ APP_JSON: dict[str, tuple[type[WireModel], str]] = {
     "conversation-context": (CreateConversation, '{"scope":"help","context":{"n":%s}}'),
 }
 
-# §2.5: not JSON at all.
+# CONTRACT.md §2.5.
 NOT_JSON = ["NaN", "Infinity", "-Infinity"]
-# §2.5: valid JSON that overflows a double, so a parser reads it as infinity.
+# Valid JSON that a parser reads as infinity (CONTRACT.md §2.5).
 OVERFLOW = ["1e400", "-1e400"]
-# §2.4: whole numbers beyond 2^53 - 1, however they are written.
+# CONTRACT.md §2.4.
 UNSAFE = [
     "9007199254740992",
     "-9007199254740992",
     "18446744073709551616",
     "9007199254740992.0",
     "1e20",
-    # Written with a fraction, but a double holds it as 9007199254740994.
+    # A double holds it as 9007199254740994.
     "9007199254740993.5",
 ]
 SAFE = ["0", "9007199254740991", "-9007199254740991", "1.5", "1.0", "1e-7"]
@@ -107,7 +107,7 @@ _LIMITS_JSON = (
     '"turnDefaultSeconds":600,"turnRequestMaxSeconds":900,"streamMaxSeconds":300}'
 )
 
-# Contract-typed integer fields, with `%s` where the number goes.
+# `%s` marks where the number goes.
 INTEGER_FIELDS: dict[str, tuple[type[WireModel], str]] = {
     "record-seq": (
         EventRecord,
@@ -151,8 +151,7 @@ INTEGER_FIELDS: dict[str, tuple[type[WireModel], str]] = {
 def test_models_and_schema_agree_on_integer_fields(
     field: str, number: str, accepted: bool
 ) -> None:
-    # CONTRACT.md §2.4: JSON does not tell 1 from 1.0 or 1e0, and neither do
-    # JSON Schema's integer type and a JavaScript reader.
+    # CONTRACT.md §2.4.
     model, template = INTEGER_FIELDS[field]
     text = template % number
 
@@ -184,8 +183,7 @@ _CONVERSATION = {
 def test_conversation_keeps_its_derived_order(
     change: dict[str, int], accepted: bool
 ) -> None:
-    # CONTRACT.md §7.1: openRunSeq <= lastSeq and lastActiveAt >= createdAt.
-    # JSON Schema cannot compare two fields, so only the model checks them.
+    # JSON Schema cannot compare two fields (CONTRACT.md §7.1).
     body = {**_CONVERSATION, **change}
 
     assert _model_accepts(Conversation, json.dumps(body)) is accepted
@@ -219,7 +217,7 @@ _LIMITS = {
     ],
 )
 def test_version_parts_have_at_most_15_digits(version: str, accepted: bool) -> None:
-    # CONTRACT.md §1.3: longer parts would not survive JavaScript's Number.
+    # CONTRACT.md §1.3.
     body = {"status": "ok", "contract": version, "limits": _LIMITS}
 
     assert _model_accepts(Health, json.dumps(body)) is accepted

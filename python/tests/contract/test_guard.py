@@ -47,8 +47,7 @@ _Edit = Callable[[_Log], None]
 
 
 def _records(name: str, edit: _Edit | None = None) -> list[EventRecord]:
-    # Unlike `broken_log`, the records are renumbered, so an edit may add or
-    # remove one.
+    # Renumbered, so an edit may add or remove a record.
     path = FIXTURES_DIR / "valid" / f"{name}{VALID_SUFFIX}"
     log: _Log = [json.loads(line) for line in fixture_lines(path)]
     if edit is not None:
@@ -70,7 +69,7 @@ def test_a_valid_log_replays_to_a_closed_conversation(path: Path) -> None:
     assert (state.run, state.message, state.tools, state.queue) == (None, None, (), ())
 
 
-# The rule each broken archive of the `check_stream` tests breaks for the guard.
+# The guard rule each broken archive breaks.
 _ARCHIVE_RULES = {
     "dequeue-out-of-order": "archive_dequeue_order",
     "dequeue-in-its-own-append": "archive_form",
@@ -95,9 +94,7 @@ def test_replay_refuses_a_broken_archive(case: str) -> None:
     assert refused.value.rule == _ARCHIVE_RULES[case]
 
 
-# The broken logs of the `check_stream` tests that the guard refuses too. It
-# leaves out the two that need what the state does not hold: a queued turn's
-# RunInfo and text.
+# Leaves out the two that need a queued turn's RunInfo and text.
 _STREAM_RULES = {
     "timeout-at-the-limit": "timeout_stamp",
     "timeout-too-early": "timeout_stamp",
@@ -240,7 +237,7 @@ def _shift(index: int, ms: int) -> _Edit:
 
 _OTHER_ACTIONS = [{"id": "yes", "label": "Save it", "role": "primary"}]
 
-# One valid log with one rule broken, by 0-based index into its records.
+# One rule broken each, by 0-based record index.
 _BROKEN = {
     "an event before the first run": ("text-turn", _delete(0, 1, 2, 3), "outside_run"),
     "a run starts inside another": ("intent-chip", _delete(7), "run_open"),
@@ -649,7 +646,6 @@ def test_an_app_writes_its_own_events() -> None:
 
 
 def test_an_archive_drops_the_server_runs_that_wait() -> None:
-    # A waiting server run has no notice, so the archive writes none for it.
     records = _records("archive-running-server-run")
     busy = replay(records[:11])
     held = replace(busy, queue=(QueueEntry("s2", "server"), *busy.queue))
@@ -661,8 +657,7 @@ def test_an_archive_drops_the_server_runs_that_wait() -> None:
 
 
 def test_a_send_now_never_names_a_server_run() -> None:
-    # A held server run waits without a record (§5.1 rule 8), so no notice
-    # may name it.
+    # CONTRACT.md §5.1 rule 8.
     records = _records("send-now-sends-the-queue-together")
     before = replay(records[:8])
     kept = replace(before, queue=(before.queue[0], QueueEntry("s9", "server")))
@@ -691,9 +686,8 @@ _CARD_AHEAD = (
 def test_a_send_now_names_only_text_turns_with_text_turns_ahead(
     turn_id: str, queue: tuple[QueueEntry, ...] | None
 ) -> None:
-    # Queue: text t2, text t3, intent t4, text t5, unless the case gives one.
-    # The notice alone is the whole append, so nothing after it can refuse it
-    # instead.
+    # Queue: text t2, text t3, intent t4, text t5. The notice stands alone, so nothing
+    # else can refuse it.
     records = _records("send-now-sends-the-queue-together")
     queued = replay(records[:10])
     if queue is not None:
@@ -728,7 +722,7 @@ def test_a_sent_turn_starts_as_the_text_turn_it_was_queued_as() -> None:
 
 
 def test_sent_turns_start_ahead_of_a_held_server_run() -> None:
-    # The server run waited first, but the sent turns go out now (§7.5).
+    # CONTRACT.md §7.5.
     records = _records("send-now-sends-the-queue-together")
     sent = replay(records[:11])
     kept = replace(sent, queue=(QueueEntry("s9", "server"), *sent.queue))
@@ -763,7 +757,7 @@ def test_sent_turns_start_ahead_of_a_held_server_run() -> None:
 def test_a_server_run_starts_only_from_the_queue_the_server_kept(
     queue: tuple[QueueEntry, ...],
 ) -> None:
-    # The append ends t2 and starts server run s1, which the queue lacks.
+    # Server run s1 is not in the queue.
     records = _records("server-run-held-behind-user-turns")
     kept = replace(replay(records[:17]), queue=queue)
     ending = [record.event for record in records[17:19]]
@@ -775,8 +769,7 @@ def test_a_server_run_starts_only_from_the_queue_the_server_kept(
 
 
 def test_a_state_rebuilt_from_the_log_cannot_refuse_a_server_run() -> None:
-    # A server run waits without a `turn_queued` (§5.1 rule 8), so the log
-    # does not say whether s1 waited ahead of t3.
+    # CONTRACT.md §5.1 rule 8.
     records = _records("server-run-held-behind-user-turns")
     rebuilt = replay(records[:17])
     ending = [record.event for record in records[17:19]]
@@ -787,9 +780,7 @@ def test_a_state_rebuilt_from_the_log_cannot_refuse_a_server_run() -> None:
 
 
 def test_an_archive_stamped_like_the_append_before_it_needs_its_start_named() -> None:
-    # Two appends may share a timestamp (§2.4). Read as one append they are
-    # no archive the contract allows, and a record does not say whether it
-    # starts an append.
+    # Two appends may share a timestamp (§2.4), and the log does not tell them apart.
     at_once = _both(_shift(8, -100), _shift(9, -100), _shift(10, -100))
     records = _records("archive-while-idle", at_once)
 

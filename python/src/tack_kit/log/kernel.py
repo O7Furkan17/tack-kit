@@ -1,9 +1,7 @@
 """Decides what one command writes to a conversation.
 
-`step` is a pure function: it reads the conversation as the store loaded it
-under the conversation's lock and returns a `Plan` the store commits whole.
-Every decision the contract orders (CONTRACT.md §5.2 to §5.4, §7.4) is taken
-here, on the log as it stands, so no two writers can decide differently.
+`step` is a pure function from a conversation, loaded under its lock, to a `Plan`
+the store commits whole (CONTRACT.md §5.2 to §5.4, §7.4).
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -62,8 +60,7 @@ MAX_RECORD_BYTES: Final = 65_536
 APP_VALUE_MAX_BYTES: Final = 16_384
 """The most bytes the value of an app CUSTOM event may take (§2.7)."""
 
-# The longest summary an answer may carry (the `summary` limit of
-# `AnsweredCard`).
+# The `summary` limit of `AnsweredCard`.
 _SUMMARY_MAX_CHARS: Final = 500
 
 
@@ -72,18 +69,11 @@ class Accept:
     """A new text turn, intent or card answer (§5.2, §7.4).
 
     Attributes:
-        caller_id: Who sent the request.
-        info: What starts the turn, as its `RUN_STARTED` will carry it, with
-            the duration the turn runs with: at most `turn_max_seconds`.
-        meaning_hash: The hash of the request's meaning fields.
-        text: The typed text of a text turn.
-        args: The arguments of an intent or a card answer.
-        page_context: The page context for the turn's handler.
-        refusal: The app's verdict on the intent or the arguments, taken
-            before the lock; None when it accepts them.
+        info: What starts the turn, with the duration it runs with.
+        refusal: The app's verdict on the intent or the arguments; None accepts.
         summary: The app's one-line summary of a card answer.
-        requested_seconds: The duration the request names, or None when it
-            names none. The app may shorten it but never lengthen it.
+        requested_seconds: The duration the request names, which the app may
+            shorten but never lengthen.
     """
 
     caller_id: str
@@ -104,11 +94,7 @@ class MessageStart:
 
 @dataclass(frozen=True)
 class Delta:
-    """Append text to the open assistant message.
-
-    Attributes:
-        text: The text, already sanitized and small enough for one record.
-    """
+    """Append sanitized text that fits one record to the open message."""
 
     text: str
 
@@ -123,7 +109,6 @@ class ToolStart:
     """Start a tool call that has a status label. Mints its id.
 
     Attributes:
-        label: The status label.
         in_message: Whether the call names the open message as its parent.
     """
 
@@ -133,25 +118,14 @@ class ToolStart:
 
 @dataclass(frozen=True)
 class ToolEnd:
-    """End a tool call.
-
-    Attributes:
-        tool_call_id: The id its `ToolStart` minted.
-    """
+    """End a tool call."""
 
     tool_call_id: str
 
 
 @dataclass(frozen=True)
 class CardOpen:
-    """Open a card, expiring the open card of its kind. Mints its id.
-
-    Attributes:
-        kind: The card kind.
-        actions: The card's actions.
-        data: The card's data, small enough that the card's final snapshot
-            fits one record.
-    """
+    """Open a card, expiring the open card of its kind. Mints its id."""
 
     kind: str
     actions: tuple[CardAction, ...]
@@ -163,9 +137,7 @@ class AppEvent:
     """Write an app CUSTOM event.
 
     Attributes:
-        name: The event name.
-        value: The event value, already sanitized and at most
-            `APP_VALUE_MAX_BYTES` as JSON.
+        value: Sanitized, and at most `APP_VALUE_MAX_BYTES` as JSON.
     """
 
     name: str
@@ -178,12 +150,7 @@ EmitOp = MessageStart | Delta | MessageEnd | ToolStart | ToolEnd | CardOpen | Ap
 
 @dataclass(frozen=True)
 class Emit:
-    """A handler writes output, in one append.
-
-    Attributes:
-        turn_id: The handler's turn.
-        ops: What it writes, in order.
-    """
+    """A handler writes output, in one append."""
 
     turn_id: str
     ops: tuple[EmitOp, ...]
@@ -193,13 +160,8 @@ class Emit:
 class Steer:
     """A handler takes queued text turns into its run (§5.2).
 
-    It takes them from the head of the queue, oldest first, and stops at the
-    first turn that is not a text turn, so a held server run or a queued
-    intent at the head leaves nothing to take. Each turn taken is in the log
-    as its `turn_dequeued{steered}` and its text as a user message.
-
-    Attributes:
-        turn_id: The handler's turn.
+    It takes them from the head of the queue and stops at the first turn of
+    another kind.
     """
 
     turn_id: str
@@ -207,24 +169,14 @@ class Steer:
 
 @dataclass(frozen=True)
 class Finish:
-    """A handler completes its turn.
-
-    Attributes:
-        turn_id: The handler's turn.
-    """
+    """A handler completes its turn."""
 
     turn_id: str
 
 
 @dataclass(frozen=True)
 class AppError:
-    """An error an app ends its turn with (§9.3).
-
-    Attributes:
-        code: The app's code.
-        message: A message that is safe to show users.
-        retryable: Whether a new turn with the same input may succeed.
-    """
+    """An error an app ends its turn with (§9.3); `message` is shown to users."""
 
     code: str
     message: str
@@ -233,12 +185,7 @@ class AppError:
 
 @dataclass(frozen=True)
 class Fail:
-    """A handler fails its turn.
-
-    Attributes:
-        turn_id: The handler's turn.
-        error: The app's error, or None when the handler crashed.
-    """
+    """A handler fails its turn; `error` is None when it crashed."""
 
     turn_id: str
     error: AppError | None = None
@@ -246,22 +193,14 @@ class Fail:
 
 @dataclass(frozen=True)
 class Renew:
-    """A handler's heartbeat.
-
-    Attributes:
-        turn_id: The handler's turn.
-    """
+    """A handler's heartbeat."""
 
     turn_id: str
 
 
 @dataclass(frozen=True)
 class Cancel:
-    """A request to cancel a turn (§5.4 rule 12).
-
-    Attributes:
-        turn_id: The turn to cancel.
-    """
+    """A request to cancel a turn (§5.4 rule 12)."""
 
     turn_id: str
 
@@ -271,9 +210,7 @@ class SendNow:
     """A request that a queued turn go out now (§7.5).
 
     Attributes:
-        turn_id: The turn.
-        steers: Whether the open run's handler takes queued text turns. The
-            server knows which handlers do (§5.2); the log does not say.
+        steers: Whether the open run's handler takes queued text turns (§5.2).
     """
 
     turn_id: str
@@ -287,10 +224,7 @@ class Archive:
 
 @dataclass(frozen=True)
 class Recover:
-    """Write the recovery that is due and nothing else.
-
-    A read and the periodic recovery sweep send it.
-    """
+    """Write the recovery that is due and nothing else."""
 
 
 @dataclass(frozen=True)
@@ -298,14 +232,9 @@ class StartServerRun:
     """The server asks for a run of its own (§5.1 rule 8).
 
     Attributes:
-        job: The name of the job the run's handler does.
-        args: The job's arguments.
-        max_seconds: The run's duration, at most `turn_max_seconds`. `None`
-            means `turn_seconds_default`.
-        key: The merge key. While a run of the same job and key is held,
-            this request joins it: the held run keeps its place and takes
-            these arguments and this duration, and the answer is that run's
-            `Accepted` with `created=False`. `None` never merges.
+        max_seconds: None means `turn_seconds_default`.
+        key: The merge key. While a run of the same job and key is held, the
+            request only updates its arguments and duration. None never merges.
     """
 
     job: str
@@ -318,13 +247,7 @@ class StartServerRun:
 class WithdrawServerRun:
     """The server withdraws a held run of its own (§5.1 rule 8).
 
-    The held run of this job and key leaves the queue and never starts,
-    nothing of its own is written, and the answer is `Cancelled`. When none
-    is held, the answer is `Done`: a run that has started is not held.
-
-    Attributes:
-        job: The job of the held run.
-        key: The merge key of the held run.
+    The answer is `Cancelled`, or `Done` when none is held.
     """
 
     job: str
@@ -352,15 +275,8 @@ Command = (
 class Accepted:
     """A turn was accepted, now or by an earlier request.
 
-    A user turn is in the log. A server run that waits has no record yet
-    (§5.1 rule 8).
-
     Attributes:
-        turn_id: The turn.
-        status: The status its acceptance gave it, or its current status for
-            a replay or a merged server run.
-        created: False for a replay, and for a server run request merged
-            into a held run of the same job and key.
+        created: False for a replay or a merged server run.
     """
 
     turn_id: str
@@ -373,8 +289,7 @@ class Refused:
     """The command wrote nothing of its own.
 
     Attributes:
-        code: A code of §9.2, or `server_runs_full` for a server run beyond
-            `server_runs_max`.
+        code: A code of §9.2, or `server_runs_full`.
     """
 
     code: str
@@ -387,22 +302,14 @@ class Fenced:
 
 @dataclass(frozen=True)
 class Emitted:
-    """A handler's output is in the log.
-
-    Attributes:
-        ids: The ids the operations minted, in their order.
-    """
+    """A handler's output is in the log; `ids` are the minted ids in order."""
 
     ids: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class Cancelled:
-    """The answer to a cancel or a withdrawal.
-
-    Attributes:
-        status: The turn's status after the cancel.
-    """
+    """The answer to a cancel or a withdrawal, with the turn's new status."""
 
     status: TurnStatus
 
@@ -412,10 +319,7 @@ class SteeredTurn:
     """One turn a handler took into its run.
 
     Attributes:
-        turn_id: The turn.
-        text: Its typed text.
-        page_context: Its page context. The handler gets it once: the turn's
-            row no longer holds it (§2.9 rule 10).
+        page_context: Handed over once; the turn's row drops it (§2.9 rule 10).
     """
 
     turn_id: str
@@ -425,22 +329,14 @@ class SteeredTurn:
 
 @dataclass(frozen=True)
 class Steered:
-    """The turns a handler took into its run.
-
-    Attributes:
-        turns: The turns taken, in queue order; empty when none could be.
-    """
+    """The turns a handler took into its run, in queue order."""
 
     turns: tuple[SteeredTurn, ...]
 
 
 @dataclass(frozen=True)
 class SentNow:
-    """The answer to a send now.
-
-    Attributes:
-        status: The turn's status after the request.
-    """
+    """The answer to a send now, with the turn's new status."""
 
     status: TurnStatus
 
@@ -459,14 +355,10 @@ class View:
     """A conversation as the store loads it for one command.
 
     Attributes:
-        conversation_id: The conversation's id.
-        state: Its state.
-        turns: The open run's turn, the turns steered into it, every
-            waiting turn and the turn the command names, by id.
-        cards: Every open card and the card the command names, by id.
+        turns: The turns `view_keys` names, by id.
+        cards: The cards `view_keys` names, by id.
         replayed: The turn that has the command's `clientTurnId`, if any.
-        active_turns: The caller's running and queued user turns in every
-            conversation.
+        active_turns: The caller's running and queued user turns everywhere.
     """
 
     conversation_id: str
@@ -479,12 +371,7 @@ class View:
 
 @dataclass(frozen=True)
 class StoredRecord:
-    """A record ready for the log.
-
-    Attributes:
-        seq: Its position in the log.
-        data: Its event, serialized once.
-    """
+    """A record ready for the log."""
 
     seq: int
     data: bytes
@@ -495,23 +382,16 @@ class Plan:
     """What the store commits for one command, all or nothing.
 
     Attributes:
-        append: The records to append, as one append; may be empty.
-        state: The conversation's new state.
+        append: The records to append; may be empty.
         turns: The turns to insert or replace.
-        forget: The turns to delete: server runs that never started. The log
-            has no record of them, so no request may find them (§5.4 rule
-            12).
+        forget: Server runs that never started, to delete (§5.4 rule 12).
         cards: The cards to insert or replace.
-        last_active_at: The conversation's new `lastActiveAt`, when a turn
-            was accepted (§2.4).
+        last_active_at: Set when a turn was accepted (§2.4).
         dispatch: The turn whose handler to start.
-        joined: The turns sent now that joined the dispatched turn's run in
-            the append that started it (§7.5). Its handler gets them when it
-            starts; their rows no longer hold the page context.
+        joined: The sent turns that joined the dispatched run (§7.5).
         stop: The turn whose handler to stop.
-        urge: The turn whose handler to ask to take the queued text turns
-            as soon as it can (§7.5).
-        result: What the command came to.
+        urge: The turn whose handler to ask to take queued text turns (§7.5).
+        result: The answer to the command.
     """
 
     append: tuple[StoredRecord, ...]
@@ -531,15 +411,13 @@ _ENDED: Final = ("succeeded", "cancelled", "failed")
 
 
 def _fits(event: ChatEvent) -> bool:
-    # Whether the event's record keeps to §2.7 at whatever seq it is written.
+    # Measured at the longest seq, so it fits at any (§2.7).
     record = record_json(MAX_SAFE_INTEGER, event_json(event))
     return len(record) <= MAX_RECORD_BYTES
 
 
 def _longest_answer(card: OpenCard) -> AnsweredCard:
-    # The longest final snapshot a card can get. An expired one is shorter.
-    # A control character with no short escape, such as U+0001, takes the
-    # most bytes in compact JSON: six (§2.5).
+    # The longest final snapshot: U+0001 takes six bytes in JSON (§2.5).
     return AnsweredCard(
         actions=card.actions,
         data=card.data,
@@ -549,8 +427,6 @@ def _longest_answer(card: OpenCard) -> AnsweredCard:
 
 
 class _Step:
-    """One command in progress: the events so far and the rows they change."""
-
     def __init__(
         self, view: View, now_ms: int, ids: Callable[[], str], settings: Settings
     ) -> None:
@@ -596,13 +472,10 @@ class _Step:
             result=result,
         )
 
-    # Writing -----------------------------------------------------------------
-
     def _write(
         self, events: Sequence[ChatEvent], writer: Literal["library", "app"] = "library"
     ) -> None:
-        # Everything a command writes is one append, so the guard reads it
-        # whole each time more is added.
+        # A command writes one append, so the guard rereads it whole.
         if not events:
             return
         self._events += events
@@ -624,8 +497,7 @@ class _Step:
         )
 
     def _take_lease(self) -> None:
-        # Rule 11 sets the expiry the same way for taking the lease, a
-        # heartbeat and a handler's append: this clock reading plus the TTL.
+        # Rule 11.
         self._lease(self._now + self._settings.lease_ttl_ms)
 
     def _turn(self, turn_id: str) -> TurnRow:
@@ -677,9 +549,7 @@ class _Step:
         )
 
     def _begin(self, row: TurnRow) -> list[ChatEvent]:
-        # The events that start a turn's run: RUN_STARTED and, for a text
-        # turn, the user message (§5.2). Whoever writes them dispatches the
-        # handler (rule 11).
+        # The caller dispatches the handler (§5.2, rule 11).
         self._turns[row.turn_id] = replace(row, status="running")
         self._dispatch = row.turn_id
         events: list[ChatEvent] = [self._run_started(row)]
@@ -697,15 +567,13 @@ class _Step:
         return events
 
     def _take(self, row: TurnRow) -> tuple[list[ChatEvent], SteeredTurn]:
-        # A queued text turn joins the open run: its notice, then its text as
-        # a user message (§5.2).
+        # The notice, then the text as a user message (§5.2).
         assert row.text is not None
         message_id = self._ids()
         notice = TurnDequeuedValue(
             turn_id=row.turn_id, reason="steered", message_id=message_id
         )
-        # The handler gets the page context once; it is deleted with the
-        # turn's turn_dequeued (§2.9 rule 10).
+        # The handler gets the page context once (§2.9 rule 10).
         self._turns[row.turn_id] = replace(row, status="running", page_context=None)
         events: list[ChatEvent] = [
             self._custom(TURN_DEQUEUED, notice),
@@ -726,8 +594,7 @@ class _Step:
         stop: bool = True,
         advance: bool = True,
     ) -> None:
-        # Rule 17: the open tool calls close in the order they started, then
-        # the message; rule 6: the next waiting turn starts in this append.
+        # Rule 17 orders the closings; rule 6 starts the next turn here.
         run = self._state.run
         assert run is not None
         events: list[ChatEvent] = [*first]
@@ -753,8 +620,7 @@ class _Step:
             self._stop = run.turn_id
         started = advance and bool(self._state.queue)
         if started:
-            # Turns sent now start together, ahead of held server runs: the
-            # first starts and the others join its run (§7.5).
+            # Sent turns start together, ahead of held server runs (§7.5).
             sent = [entry for entry in self._state.queue if entry.sent]
             starts = sent[0] if sent else self._state.queue[0]
             events += self._begin(self._turn(starts.turn_id))
@@ -768,10 +634,7 @@ class _Step:
             self._take_lease()
 
     def _within_longest(self, max_seconds: int) -> None:
-        # §2.7: no run is given more than turnMaxSeconds when its duration is
-        # fixed. The route refuses a request that names more, so a longer one
-        # is the app's mistake. A queued run is not checked again when it
-        # starts: it keeps the duration it was accepted with.
+        # Checked only here: a queued run keeps its duration (§2.7).
         if max_seconds > self._settings.turn_max_seconds:
             raise ValueError(
                 f"a run of {max_seconds} s is longer than turn_max_seconds "
@@ -790,18 +653,15 @@ class _Step:
         self._end_run([self._library_error(code)], "failed")
 
     def _fenced(self, turn_id: str) -> bool:
-        # Rule 7: recovery has ended a run whose lease or deadline is over,
-        # so a run that is still open has a live lease and time left.
+        # Recovery ends an expired run, so one still open is live (rule 7).
         self._recover()
         return self._state.run is None or self._state.run.turn_id != turn_id
-
-    # Commands ----------------------------------------------------------------
 
     def accept(self, cmd: Accept) -> Outcome:
         self._within_longest(cmd.info.max_seconds)
         requested = cmd.requested_seconds
         if requested is not None and cmd.info.max_seconds > requested:
-            # §2.7: the app may shorten a named duration, never lengthen it.
+            # The app may shorten a named duration, never lengthen it (§2.7).
             raise ValueError(
                 f"a run of {cmd.info.max_seconds} s is longer than the request "
                 f"names ({requested} s)"
@@ -838,8 +698,7 @@ class _Step:
         if cmd.refusal is not None:
             return Refused(cmd.refusal)
         waiting = sum(entry.source != "server" for entry in self._state.queue)
-        # No one waits in an idle conversation (rule 6), so this never
-        # refuses a turn that would start at once.
+        # No one waits in an idle conversation (rule 6).
         if waiting >= self._settings.queued_turns_max:
             return Refused("turn_queue_full")
         limit = self._settings.active_turns_max_per_caller
@@ -866,7 +725,7 @@ class _Step:
         return Accepted(row.turn_id, self._turns[row.turn_id].status)
 
     def _active_turns(self, caller_id: str) -> int:
-        # The store counted before this command; recovery may have ended one.
+        # The store counted before recovery ended these.
         ended = sum(
             row.caller_id == caller_id and row.status in _ENDED
             for row in self._turns.values()
@@ -934,7 +793,7 @@ class _Step:
                         ),
                     ]
                 case CardOpen():
-                    # Rule 20: the open card of the kind expires first.
+                    # The open card of the kind expires first (rule 20).
                     old = cards.get(open_cards.get(op.kind, ""))
                     if old is not None:
                         expired = ExpiredCard(
@@ -943,17 +802,14 @@ class _Step:
                         events.append(self._snapshot(old, expired))
                     content = OpenCard(actions=list(op.actions), data=op.data)
                     card = CardRow(mint(), op.kind, "open", content)
-                    # An open card must stay answerable and expirable (rules
-                    # 20 and 21), and its final snapshot repeats the open one
-                    # and adds to it.
+                    # It must leave room for the card's final snapshot (rules 20, 21).
                     if not _fits(self._snapshot(card, _longest_answer(content))):
                         raise LogViolationError("card_size")
                     cards[card.card_id] = card
                     open_cards[op.kind] = card.card_id
                     events.append(self._snapshot(card, content))
                 case AppEvent():
-                    # Built first, so a value the model refuses raises the
-                    # model's error.
+                    # Built first, so the model's own error is raised.
                     event = Custom(timestamp=self._ts, name=op.name, value=op.value)
                     if compact_size(event.value) > APP_VALUE_MAX_BYTES:
                         raise LogViolationError("custom_size")
@@ -965,8 +821,7 @@ class _Step:
     def steer(self, cmd: Steer) -> Outcome:
         if self._fenced(cmd.turn_id):
             return Fenced()
-        # Rule 14: the turns' messages cannot open inside the handler's own,
-        # so the handler closes it first, whether or not a turn waits.
+        # The turns' messages cannot open inside the handler's (rule 14).
         if self._state.message is not None:
             raise LogViolationError("steered")
         events: list[ChatEvent] = []
@@ -996,9 +851,7 @@ class _Step:
         return Done()
 
     def _failure(self, error: AppError | None) -> RunError:
-        # §9.3: an app never ends a run with one of the library's codes, and
-        # a code or message the contract does not allow, or a message too
-        # long for one record (§2.7), is not written.
+        # An app never uses the library's codes (§9.3).
         if error is not None and error.code not in RUN_ERRORS:
             meta = (
                 None
@@ -1025,8 +878,7 @@ class _Step:
         return Done()
 
     def cancel(self, cmd: Cancel) -> Outcome:
-        # Rule 12: the cases in order, on the log as it stands; recovery that
-        # is still due comes after the cancel's own records (rule 11).
+        # Decided before recovery, which comes after (rules 11, 12).
         row = self._view.turns.get(cmd.turn_id)
         # A held server run has no record, so the log knows no such turn.
         if row is None or (row.info.source == "server" and row.status == "queued"):
@@ -1046,7 +898,7 @@ class _Step:
             self._recover()
             return Cancelled("cancelled")
         run = self._state.run
-        # A running turn is the open run or a turn steered into it.
+        # A running turn is the open run or steered into it.
         assert run is not None
         assert row.turn_id in (run.turn_id, *run.steered)
         # A steered turn is cancelled by cancelling the run it joined.
@@ -1057,30 +909,26 @@ class _Step:
         return Cancelled("cancelled")
 
     def send_now(self, cmd: SendNow) -> Outcome:
-        # §7.5: decided on the log as it stands, like a cancel; recovery that
-        # is still due comes after it (rule 11).
+        # Decided before recovery, like a cancel (§7.5, rule 11).
         row = self._view.turns.get(cmd.turn_id)
         # A held server run has no record, so the log knows no such turn.
         if row is None or (row.info.source == "server" and row.status == "queued"):
             self._recover()
             return Refused("turn_not_found")
         if row.status != "queued":
-            # The answer is the status after the request, so after recovery.
+            # The answer is the status after recovery.
             self._recover()
             return SentNow(self._turn(row.turn_id).status)
         queue = self._state.queue
         at = next(n for n, e in enumerate(queue) if e.turn_id == row.turn_id)
         users = [e for e in queue[: at + 1] if e.source != "server"]
         if any(e.source != "text" for e in users):
-            # Only the text turns at the head of the queue go out together;
-            # held server runs have no record and wait behind them.
+            # Only text turns at the head of the queue go out together (§7.5).
             self._recover()
             return Refused("turn_not_sendable")
         run = self._state.run
         assert run is not None
-        # A handler takes text turns from the head and stops at a held server
-        # run (§5.2), so it can take the sent turns only when none sits
-        # among them; otherwise they would not go out together.
+        # The handler stops at a held server run, so none may sit among them (§5.2).
         steers = cmd.steers and all(e.source == "text" for e in queue[: at + 1])
         if not queue[at].sent:
             notice = TurnSentNowValue(turn_id=row.turn_id)
@@ -1089,8 +937,7 @@ class _Step:
                 self._end_run(
                     [self._run_finished(run.turn_id, "cancelled")], "cancelled"
                 )
-        # A turn already sent writes nothing again, so a repeated request
-        # never cancels a run.
+        # A repeated request writes nothing and never cancels a run.
         if steers:
             self._urge = run.turn_id
         self._recover()
@@ -1100,15 +947,13 @@ class _Step:
         return SentNow(self._turn(row.turn_id).status)
 
     def archive(self) -> Outcome:
-        # Rule 13. A second archive writes nothing.
+        # A second archive writes nothing (rule 13).
         if self._state.archived:
             return Done()
         notice = Custom(timestamp=self._ts, name=CONVERSATION_ARCHIVED, value={})
         run = self._state.run
         if run is None:
-            # The archive's own run starts and ends in this append, so it has
-            # no handler and takes no lease (rule 11).
-            # Its duration is written like any run's (§4.1).
+            # The archive's own run has no handler and no lease (rule 11).
             info = ServerSource(max_seconds=self._settings.turn_seconds_default)
             row = TurnRow(self._ids(), info, "succeeded")
             self._turns[row.turn_id] = row
@@ -1137,8 +982,7 @@ class _Step:
         return Done()
 
     def _held_server_run(self, job: str, key: str | None) -> TurnRow | None:
-        # Only the queue is searched, so a run that has started is never
-        # merged into (§5.1 rule 8). No key means no merge.
+        # A run that has started is never merged into (§5.1 rule 8).
         if key is None:
             return None
         for entry in self._state.queue:
@@ -1160,8 +1004,7 @@ class _Step:
         info: RunInfo = ServerSource(max_seconds=max_seconds)
         joined = self._held_server_run(cmd.job, cmd.key)
         if joined is not None:
-            # A held run has no record in the log (rule 8), so merging
-            # changes only its row and appends nothing.
+            # A held run has no record, so only its row changes (rule 8).
             self._turns[joined.turn_id] = replace(joined, info=info, args=cmd.args)
             return Accepted(joined.turn_id, "queued", created=False)
         held = sum(entry.source == "server" for entry in self._state.queue)
@@ -1181,17 +1024,13 @@ class _Step:
         return Accepted(row.turn_id, self._turns[row.turn_id].status)
 
     def withdraw_server_run(self, cmd: WithdrawServerRun) -> Outcome:
-        # Like a cancel of a queued turn, a withdrawal is decided on the log as
-        # it stands, so the withdrawn run never starts; recovery that is still
-        # due comes after it (§5.3 rule 11).
+        # Decided before recovery, so the withdrawn run never starts (§5.3 rule 11).
         held = self._held_server_run(cmd.job, cmd.key)
         if held is not None:
-            # A held run has no record (§5.1 rule 8), so withdrawing it
-            # appends nothing.
+            # Nothing to append: a held run has no record (§5.1 rule 8).
             queue = tuple(e for e in self._state.queue if e.turn_id != held.turn_id)
             self._state = replace(self._state, queue=queue)
-            # Nothing is written before this point, and the recovery written
-            # after it starts the next run that is still held.
+            # Recovery starts the next run that is still held.
             self._before = self._state
             self._forget.append(held.turn_id)
         self._recover()
@@ -1205,34 +1044,17 @@ def step(
     ids: Callable[[], str],
     settings: Settings,
 ) -> Plan:
-    """Decide what a command writes.
+    """Decide what a command writes, as one append.
 
-    Except for a cancel of a waiting or running turn, a send now, an archive
-    and a withdrawal, a command first writes the recovery that is due (§5.3
-    rule 11) and is then decided on the log after it. Everything a command
-    writes is one append.
-
-    Args:
-        view: The conversation as the store loaded it under its lock.
-        now_ms: The clock reading of this transaction.
-        cmd: The command.
-        ids: Mints the ids the command needs.
-        settings: The server's settings.
-
-    Returns:
-        What to commit and what the command came to. A refused or fenced
-        command may still carry recovery's records.
+    Due recovery is written first (§5.3 rule 11), except for a cancel of a live
+    turn, a send now, an archive and a withdrawal. A refused or fenced command may
+    still carry recovery's records.
 
     Raises:
-        LogViolationError: If the command would write what the contract
-            forbids: an app event that breaks §5.6 rule 23, a record over
-            65 536 bytes, a card too large to get its final snapshot, an app
-            CUSTOM value over 16 384 bytes, or a bug in the server.
-        ValueError: If an `Accept` or a `StartServerRun` gives its run a
-            duration longer than `turn_max_seconds`, or an `Accept` gives it
-            a duration longer than the one its request names.
-        pydantic.ValidationError: If an `Emit` operation carries a value the
-            wire models refuse, such as a label that is too long.
+        LogViolationError: If the command would write what the contract forbids.
+        ValueError: If a run's duration is above `turn_max_seconds` or the one
+            its request names.
+        pydantic.ValidationError: If an `Emit` value breaks a wire model.
     """
     work = _Step(view, now_ms, ids, settings)
     match cmd:

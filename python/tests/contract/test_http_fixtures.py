@@ -1,14 +1,4 @@
-"""Checks every HTTP fixture on its own, until a server replays them.
-
-Each file must parse with its closed format model and round-trip byte for
-byte. The requests it expects a server to accept must match the route's model,
-and the bodies it expects a server to refuse must break what the file claims.
-The responses, the records it expects a server to append and the ids it uses
-must agree with the models, the error table of CONTRACT.md §9.2, the walker of
-the valid logs and the file's own seed, and with the rules for stamps, turn
-statuses, replays, recovery, lists, page sizes, intent labels, lowered limits,
-media types, the version header, stream headers and the order of `ids`.
-"""
+"""Checks every HTTP fixture on its own, until a server replays them."""
 
 import base64
 import json
@@ -91,11 +81,10 @@ DEFAULT_LIMITS: dict[str, int] = {
     "streamMaxSeconds": 300,
 }
 
-# §2.7: the run durations may be set up to 86 400 s, and none above
-# turnMaxSeconds.
+# CONTRACT.md §2.7.
 TURN_SECONDS_MAX = 86_400
 
-# CONTRACT.md §9.2, copied by hand: every HTTP error code and its status.
+# Copied by hand from CONTRACT.md §9.2.
 ERROR_STATUS: dict[str, int] = {
     "contract_unsupported": 400,
     "unauthorized": 401,
@@ -130,8 +119,6 @@ _ID = "[^/]+"
 
 @dataclass(frozen=True)
 class Route:
-    """One route of CONTRACT.md §7: its request and success models."""
-
     method: str
     pattern: re.Pattern[str]
     request: type[BaseModel] | None
@@ -198,8 +185,7 @@ def _exchanges(fixture: HttpFixture) -> Iterator[Exchange]:
 
 
 def _routes_of(path: str) -> list[Route]:
-    # §7.0: a literal segment wins over {id}, so a path that a route without
-    # {id} takes belongs to those routes alone, whatever its query.
+    # CONTRACT.md §7.0.
     path = path.split("?", 1)[0]
     matched = [route for route in ROUTES if route.pattern.match(path)]
     return [route for route in matched if _ID not in route.pattern.pattern] or matched
@@ -213,7 +199,7 @@ def _match(request: Request) -> Route | None:
 
 
 def _served(path: str) -> set[str]:
-    # The methods the routes of a path serve (§7.0).
+    # CONTRACT.md §7.0.
     return {route.method for route in _routes_of(path)}
 
 
@@ -228,14 +214,11 @@ def _limits(fixture: HttpFixture) -> dict[str, int]:
     lowered = (fixture.settings.limits if fixture.settings else None) or {}
     limits = {**DEFAULT_LIMITS, **lowered}
     if "turnDefaultSeconds" not in lowered:
-        # §2.7: the default duration follows a lowered turnMaxSeconds.
+        # CONTRACT.md §2.7.
         limits["turnDefaultSeconds"] = min(
             DEFAULT_LIMITS["turnDefaultSeconds"], limits["turnMaxSeconds"]
         )
     return limits
-
-
-# Request bodies, read as CONTRACT.md §2.5 and §7.0 say ------------------------
 
 
 def _object(value: Any) -> dict[str, Any] | None:
@@ -277,8 +260,7 @@ def _refuse_constant(name: str) -> Any:
 
 
 def _parse(raw: bytes) -> Any:
-    # One UTF-8 JSON value: no BOM, no invalid UTF-8, nothing but whitespace
-    # around it (§7.0).
+    # CONTRACT.md §7.0.
     try:
         text = raw.decode("utf-8")
         if text.startswith(chr(0xFEFF)):
@@ -302,7 +284,6 @@ def _strings(value: Any) -> Iterator[str]:
 
 
 def depth(value: Any) -> int:
-    """Depth as §2.5 counts it: objects and arrays from 1, scalars add nothing."""
     if (members := _object(value)) is not None:
         return 1 + max((depth(item) for item in members.values()), default=0)
     if (items := _array(value)) is not None:
@@ -326,7 +307,6 @@ def _string_size(text: str) -> int:
 
 
 def json_size(value: Any) -> int:
-    """A JSON size as §2.5 counts it, without a JSON writer: compact UTF-8 bytes."""
     if isinstance(value, str):
         return _string_size(value)
     if value is True:
@@ -338,8 +318,7 @@ def json_size(value: Any) -> int:
     if isinstance(value, int):
         return len(str(value))
     if isinstance(value, float):
-        # §2.5 leaves the spelling of a number to the server's count, so a
-        # fixture never puts a fraction on a size limit; this is one spelling.
+        # One spelling; fixtures put no fraction on a size limit (§2.5).
         return len(_es_number(value))
     if (members := _object(value)) is not None:
         sizes = [_string_size(k) + 1 + json_size(v) for k, v in members.items()]
@@ -351,7 +330,6 @@ def json_size(value: Any) -> int:
 
 
 def _breaks(raw: bytes, model: type[BaseModel], limits: dict[str, int]) -> str | None:
-    """Return the rule a POST body breaks, or None when a server must accept it."""
     try:
         value = _parse(raw)
     except _BrokenError as error:
@@ -374,8 +352,7 @@ def _breaks(raw: bytes, model: type[BaseModel], limits: dict[str, int]) -> str |
             return f"{key} size"
     if "text" in members and len(str(members["text"])) > limits["textMaxChars"]:
         return "text length"
-    # §7.3: a request names a duration only while turnRequestMaxSeconds is on,
-    # and at most that one.
+    # CONTRACT.md §7.3.
     if "maxSeconds" in members:
         allowed = limits.get("turnRequestMaxSeconds")
         if allowed is None:
@@ -390,8 +367,7 @@ _QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
 
 
 def _parameter_value(value: str) -> str | None:
-    # RFC 9110 §5.6.6: a token, or a quoted-string whose quoted-pairs stand
-    # for the character they escape.
+    # RFC 9110 §5.6.6.
     if _TOKEN.fullmatch(value):
         return value
     if (quoted := _QUOTED.fullmatch(value)) is not None:
@@ -400,9 +376,6 @@ def _parameter_value(value: str) -> str | None:
 
 
 def media_type_is_json(content_type: str) -> bool:
-    """§7.0: application/json, parsed as RFC 9110 §8.3.1, and no parameter but
-    charset=utf-8. Names and the charset value compare case-insensitively; an
-    empty parameter is allowed, whitespace around "=" is not."""
     media_type, *parameters = content_type.split(";")
     if media_type.strip(" \t").lower() != "application/json":
         return False
@@ -420,18 +393,13 @@ def media_type_is_json(content_type: str) -> bool:
 
 
 def _json_media(request: Request) -> bool:
-    # One Content-Type line holding a JSON media type (§7.0).
+    # CONTRACT.md §7.0.
     content_type = _header(request.headers, "Content-Type")
     return isinstance(content_type, str) and media_type_is_json(content_type)
 
 
 def _json_post(request: Request) -> bool:
-    # A POST without a query whose one Content-Type is application/json, so a
-    # 422 can only come from its body.
     return request.method == "POST" and "?" not in request.path and _json_media(request)
-
-
-# Logs ------------------------------------------------------------------------
 
 
 @dataclass
@@ -439,7 +407,7 @@ class _Log:
     conversation: str
     created_at: int
     records: list[EventRecord] = field(default_factory=list[EventRecord])
-    # The first seq of each append an exchange committed (CONTRACT.md §10).
+    # CONTRACT.md §10.
     append_starts: set[int] = field(default_factory=set[int])
 
 
@@ -472,9 +440,7 @@ def _conversation_of(request: Request) -> str | None:
 
 
 def _last_active_at(log: _Log) -> int:
-    # §2.4: the timestamp of the latest acceptance append, or createdAt. A
-    # queued turn was accepted with its turn_queued; any other user turn with
-    # its RUN_STARTED.
+    # CONTRACT.md §2.4.
     accepted = {log.created_at}
     queued: set[str] = set()
     for record in log.records:
@@ -493,7 +459,6 @@ def _last_active_at(log: _Log) -> int:
 
 
 def _replay_logs(fixture: HttpFixture) -> dict[str, _Log]:
-    """Applies each exchange's appended records to the seeded logs."""
     logs = _seed_logs(fixture)
     for exchange in _exchanges(fixture):
         conversation = _conversation_of(exchange.request)
@@ -520,7 +485,7 @@ def _replay_logs(fixture: HttpFixture) -> dict[str, _Log]:
 
 
 def _records(exchange: Exchange) -> list[dict[str, Any]]:
-    # The records of every append of an exchange, in commit order (§10).
+    # CONTRACT.md §10.
     return [record for append in exchange.appended for record in append]
 
 
@@ -529,9 +494,6 @@ def _parsed(exchange: Exchange) -> list[EventRecord]:
         EventRecord.model_validate_json(json.dumps(record))
         for record in _records(exchange)
     ]
-
-
-# The checks --------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
@@ -559,7 +521,7 @@ def test_http_fixture_refuses_an_unknown_key() -> None:
 
 
 def test_http_fixture_request_has_at_most_one_body() -> None:
-    # A JSON body {"text": ...} and a raw text body must not be confused (§10).
+    # A JSON {"text": ...} and a raw text body must not be confused (§10).
     request: dict[str, Any] = {
         "method": "POST",
         "path": "/conversations",
@@ -610,10 +572,10 @@ def _check_response(request: Request, response: Response) -> None:
         assert ERROR_STATUS.get(response.error) == response.status, response.error
         assert "body" not in response.model_fields_set
     elif response.status >= 300:
-        # A HEAD response has no body (RFC 9110), so it has no error code.
+        # A HEAD response has no body, so no error code.
         assert request.method == "HEAD", f"{request.path}: an error needs its code"
     if response.status == 405:
-        # §7.0: Allow lists the methods the path serves, in the order GET, POST.
+        # CONTRACT.md §7.0.
         served = _served(request.path)
         allow = ", ".join(method for method in ("GET", "POST") if method in served)
         assert _header(response.headers, "Allow") == allow, request.path
@@ -631,8 +593,7 @@ def _check_response(request: Request, response: Response) -> None:
             assert frame.model_dump_json()
 
 
-# The codes of §7.0 steps 1 to 5, which answer before a POST's body is read,
-# and the codes that can answer at any step.
+# CONTRACT.md §7.0 steps 1 to 5.
 _BEFORE_BODY = {
     "not_found",
     "method_not_allowed",
@@ -648,9 +609,7 @@ def _answered_before_body(request: Request, response: Response) -> bool:
     if response.status == 204 or response.error in _BEFORE_BODY:
         return True
     if response.error == "invalid_request":
-        # Step 6 reads the query; step 7 reads the body.
         return "?" in request.path
-    # Step 5: a malformed path id answers its resource's 404.
     segments = request.path.split("?", 1)[0].split("/")
     position = {"conversation_not_found": 2}.get(str(response.error))
     if response.error in _ITEM_NOT_FOUND:
@@ -660,10 +619,7 @@ def _answered_before_body(request: Request, response: Response) -> bool:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_post_media_types_follow_the_contract(path: Path) -> None:
-    # §7.0 step 7: a POST whose Content-Type is missing, repeated, another
-    # media type or has another parameter, or whose body is empty, answers
-    # 415 before its body is read, unless an earlier step answers it; any
-    # other POST never answers 415.
+    # CONTRACT.md §7.0 step 7.
     fixture = _load(path)
     for exchange in _exchanges(fixture):
         request, response = exchange.request, exchange.response
@@ -679,9 +635,7 @@ def test_http_fixture_post_media_types_follow_the_contract(path: Path) -> None:
 
 
 def _version_refused(request: Request) -> bool:
-    # §1.5 point 3 and §7.0: the header is read without the spaces and tabs at
-    # its ends, a header on more than one line is malformed, and a version is
-    # served when it is compatible (§1.4) with the server's only version.
+    # CONTRACT.md §1.5 point 3, §7.0, §1.4.
     value = _header(request.headers, "Tack-Kit-Contract")
     if value is None:
         return False
@@ -698,9 +652,7 @@ def _version_refused(request: Request) -> bool:
 def test_http_fixture_version_header_decides_contract_unsupported(
     path: Path,
 ) -> None:
-    # §1.5: a malformed or incompatible Tack-Kit-Contract answers 400
-    # contract_unsupported at step 2, after the route check and never on
-    # /health; every other request is answered in the server's version.
+    # CONTRACT.md §1.5.
     fixture = _load(path)
     for exchange in _exchanges(fixture):
         request, response = exchange.request, exchange.response
@@ -713,8 +665,7 @@ def test_http_fixture_version_header_decides_contract_unsupported(
 
 
 def _answered_at_route_step(response: Response) -> bool:
-    # §7.0 step 1, which a preflight's 204 and a HEAD's bodiless 404 or 405
-    # also come from, or a code that can answer at any step.
+    # CONTRACT.md §7.0 step 1.
     if response.status in (204, 405) or response.error in ("internal", "unavailable"):
         return True
     return response.status == 404 and response.error in (None, "not_found")
@@ -722,8 +673,7 @@ def _answered_at_route_step(response: Response) -> bool:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_streams_carry_the_stream_headers(path: Path) -> None:
-    # §8.2: an open stream has the event-stream media type, is not cached or
-    # transformed, and is never compressed.
+    # CONTRACT.md §8.2.
     fixture = _load(path)
     for exchange in _exchanges(fixture):
         request, response = exchange.request, exchange.response
@@ -739,17 +689,14 @@ def test_http_fixture_streams_carry_the_stream_headers(path: Path) -> None:
         assert "content-encoding" in absent, request.path
 
 
-# CONTRACT.md §7.10, copied by hand: the lists a preflight answers with.
+# Copied by hand from CONTRACT.md §7.10.
 PREFLIGHT_METHODS = "GET, POST"
 PREFLIGHT_HEADERS = "Authorization, Content-Type, Last-Event-ID, Tack-Kit-Contract"
 
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_preflights_follow_the_contract(path: Path) -> None:
-    # §7.10: OPTIONS is a preflight when CORS is on, the origin is allowed and
-    # the requested method is one the path serves; it answers 204 with the
-    # lists of §7.10 and the default version. Any other OPTIONS answers 405
-    # without Access-Control-Allow-Origin.
+    # CONTRACT.md §7.10.
     fixture = _load(path)
     cors = fixture.settings.cors if fixture.settings else None
     for exchange in _exchanges(fixture):
@@ -783,8 +730,7 @@ _RETRY = re.compile("retry: [0-9]+")
 
 
 def _stream_frames(text: str) -> str:
-    # A stream body as CONTRACT.md §10 compares it: without the optional
-    # leading `retry:` line (§8.3) and without comment lines (§8.5).
+    # CONTRACT.md §10, §8.3, §8.5.
     kept: list[str] = []
     for index, block in enumerate(text.split("\n\n")):
         lines = [line for line in block.split("\n") if line and line[0] != ":"]
@@ -796,7 +742,7 @@ def _stream_frames(text: str) -> str:
 
 
 def _frames(text: str) -> Iterator[EventRecord]:
-    # §8.3: one frame is `id: <seq>`, one `data:` line, and a blank line.
+    # CONTRACT.md §8.3.
     text = _stream_frames(text)
     for frame in text.split("\n\n")[:-1]:
         lines = frame.split("\n")
@@ -828,9 +774,6 @@ def test_http_fixture_logs_follow_the_contract(path: Path) -> None:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_bodies_agree_with_the_log(path: Path) -> None:
-    # Pages, streams and conversations must show the log as it stands after
-    # the exchange, so a hand-written value that contradicts its own fixture
-    # fails here.
     fixture = _load(path)
     logs = _seed_logs(fixture)
     for exchange in _exchanges(fixture):
@@ -888,7 +831,7 @@ def _check_conversation(body: dict[str, Any], log: _Log) -> None:
 
 
 def _steps(fixture: HttpFixture) -> Iterator[tuple[int, Exchange]]:
-    # Each exchange with the scripted clock reading it runs at.
+    # The clock reading each exchange runs at.
     now = fixture.clock
     for step in fixture.steps:
         if isinstance(step, ClockStep):
@@ -898,8 +841,7 @@ def _steps(fixture: HttpFixture) -> Iterator[tuple[int, Exchange]]:
 
 
 def _status(records: list[EventRecord], turn: str) -> str | None:
-    # The derived status of §5.3, from the log alone. A steered turn has the
-    # status of the run it joined.
+    # CONTRACT.md §5.3.
     status: str | None = None
     open_run: str | None = None
     host = _host(records, turn)
@@ -939,7 +881,7 @@ def _steered_notice(record: EventRecord) -> dict[str, Any] | None:
 
 
 def _host(records: list[EventRecord], turn: str) -> str | None:
-    # The run a turn was steered into (§5.2), if any.
+    # CONTRACT.md §5.2.
     open_run: str | None = None
     for record in records:
         notice = _steered_notice(record)
@@ -952,9 +894,7 @@ def _host(records: list[EventRecord], turn: str) -> str | None:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_stamps_follow_the_clock(path: Path) -> None:
-    # §2.4: createdAt is the clock reading, and each append is stamped
-    # max(previous timestamp, now), the previous one of an empty log being
-    # createdAt.
+    # CONTRACT.md §2.4.
     fixture = _load(path)
     logs = _seed_logs(fixture)
     for now, exchange in _steps(fixture):
@@ -975,10 +915,7 @@ def test_http_fixture_stamps_follow_the_clock(path: Path) -> None:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_turn_statuses_follow_the_log(path: Path) -> None:
-    # §7.4: a new turn answers 202 with created true and the status its
-    # acceptance append gave it; a replay answers 200 with created false,
-    # writes nothing and reads the current status. §7.5: a cancel reads the
-    # turn's status after the request.
+    # CONTRACT.md §7.4, §7.5.
     fixture = _load(path)
     logs = _seed_logs(fixture)
     for exchange in _exchanges(fixture):
@@ -992,14 +929,12 @@ def test_http_fixture_turn_statuses_follow_the_log(path: Path) -> None:
         if conversation in logs:
             logs[conversation].records.extend(appended)
         if response.error == "turn_not_sendable":
-            # §7.5 refuses a queued intent or card answer, or a text turn
-            # behind one, and writes nothing of its own.
+            # CONTRACT.md §7.5.
             turn = exchange.request.path.split("?", 1)[0].split("/")[4]
             assert _not_sendable(before, turn), exchange.request.path
             assert _writes_only_recovery(before, appended), exchange.request.path
         if response.error == "turn_not_cancellable":
-            # Rule 12 refuses only these; rule 11 decides a cancel on the log
-            # before recovery.
+            # Rules 11 and 12.
             turn = exchange.request.path.split("?", 1)[0].split("/")[4]
             assert _not_cancellable(before, turn), exchange.request.path
         if body is None or "turnId" not in body or response.status >= 300:
@@ -1012,22 +947,19 @@ def test_http_fixture_turn_statuses_follow_the_log(path: Path) -> None:
             assert body["status"] == _status(after, turn), exchange.request.path
             prior = _status(before, turn)
             if prior in _ENDED:
-                # §5.4 rule 12: an ended turn's cancel writes nothing of its own.
+                # CONTRACT.md §5.4 rule 12.
                 assert _writes_only_recovery(before, appended), exchange.request.path
             elif prior in ("queued", "running"):
-                # Rule 12 refuses the turns it cannot cancel, so a 200 ended
-                # this one in its own records, committed before the answer
-                # and ahead of any recovery (rule 11), and §7.5 reads them.
+                # Rules 11 and 12, §7.5.
                 assert not _not_cancellable(before, turn), exchange.request.path
                 assert body["status"] == "cancelled", exchange.request.path
-                # A steered turn's cancel ends the run it joined.
                 own = _cancel_index(appended, _host(before, turn) or turn)
                 assert own is not None, f"{exchange.request.path}: nothing written"
                 assert own <= _first_end(appended), (
                     f"{exchange.request.path}: another run ends first"
                 )
         elif body["created"]:
-            # §5.2: the new turn is accepted in this exchange's append.
+            # CONTRACT.md §5.2.
             assert response.status == 202, exchange.request.path
             first = next(
                 n
@@ -1047,11 +979,7 @@ def test_http_fixture_turn_statuses_follow_the_log(path: Path) -> None:
 def _check_send_now(
     before: list[EventRecord], appended: list[EventRecord], turn: str, status: Any
 ) -> None:
-    # §7.5: the request is decided on the log as it stands. It records the
-    # send now of every queued user turn through this one, unless they are
-    # sent already. Then it cancels the open run and starts them together,
-    # ahead of any recovery, or writes nothing more and leaves them to a
-    # steering handler, whose append may follow in the same exchange.
+    # CONTRACT.md §7.5.
     steering = next(
         (
             n
@@ -1065,14 +993,12 @@ def _check_send_now(
     assert status == _status(before + own, turn), turn
     prior, open_run = _status(before, turn), _open_run(before)
     if prior != "queued":
-        # A running, steered or ended turn: nothing of its own is written.
         assert _writes_only_recovery(before, appended), turn
         return
     assert open_run is not None, turn
     queue = _queue(before)
     sent = queue[: queue.index(turn) + 1]
     if turn in _sent(before):
-        # Sent already: nothing of its own, so a repeat never cancels a run.
         assert _writes_only_recovery(before, own), turn
     else:
         assert own, turn
@@ -1080,15 +1006,12 @@ def _check_send_now(
         own = own[1:]
     assert not any(_sent_now_turn(record) is not None for record in own), turn
     if handler:
-        # §5.2: the handler took text turns from the head of the queue, the
-        # sent ones among them, and the request wrote nothing more.
+        # CONTRACT.md §5.2.
         assert _writes_only_recovery(before, own), turn
         notices = [_steered_notice(record) for record in handler]
         taken = [str(notice["turnId"]) for notice in notices if notice is not None]
         assert taken[: len(sent)] == sent, turn
     elif _cancel_index(own, open_run) is None:
-        # Nothing was cancelled: the open run is a server run, or the turns
-        # were sent already.
         assert _writes_only_recovery(before, own), turn
     else:
         assert _source(before, open_run) != "server", turn
@@ -1108,8 +1031,7 @@ def _sent_now_turn(record: EventRecord) -> str | None:
 
 
 def _queue(records: list[EventRecord]) -> list[str]:
-    # The user turns waiting behind the open run, in the order they start
-    # (§5.1 rule 6); a send now does not change it.
+    # CONTRACT.md §5.1 rule 6.
     queue: list[str] = []
     for record in records:
         event = record.event
@@ -1125,8 +1047,7 @@ def _queue(records: list[EventRecord]) -> list[str]:
 
 
 def _sent(records: list[EventRecord]) -> list[str]:
-    # The queued turns a send now named (§7.5): every user turn from the head
-    # of the queue through the turn its notice names.
+    # CONTRACT.md §7.5.
     sent: list[str] = []
     for n, record in enumerate(records):
         turn = _sent_now_turn(record)
@@ -1138,7 +1059,7 @@ def _sent(records: list[EventRecord]) -> list[str]:
 
 
 def _not_sendable(records: list[EventRecord], turn: str) -> bool:
-    # §7.5: a queued intent or card answer, or a text turn behind one.
+    # CONTRACT.md §7.5.
     queue = _queue(records)
     if turn not in queue:
         return False
@@ -1146,7 +1067,7 @@ def _not_sendable(records: list[EventRecord], turn: str) -> bool:
     return any(_source(records, other) != "text" for other in ahead)
 
 
-# The turn route a path names, by the source its turns get (§4.1).
+# CONTRACT.md §4.1.
 _TURN_ROUTES = {"turns": "text", "intents": "intent", "answer": "card"}
 
 
@@ -1157,9 +1078,7 @@ def _turn_route(request: Request) -> str | None:
 
 
 def _meaning(request: Request, route: str) -> str:
-    # §7.4: the meaning fields as RFC 8785 canonical JSON, an absent args
-    # counting as {} and an absent maxSeconds as no duration at all.
-    # pageContext is not one of them.
+    # CONTRACT.md §7.4.
     sent = _object(_parse(_raw(request)))
     assert sent is not None
     fields: dict[str, Any] = {}
@@ -1177,9 +1096,7 @@ def _meaning(request: Request, route: str) -> str:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_turns_run_with_the_duration_they_get(path: Path) -> None:
-    # §2.7: a turn runs with the duration its request names, shortened by the
-    # app; with the app's duration when the request names none; otherwise
-    # with turnDefaultSeconds. Its RUN_STARTED or turn_queued carries it.
+    # CONTRACT.md §2.7.
     fixture = _load(path)
     limits = _limits(fixture)
     app = fixture.app.intents if fixture.app and fixture.app.intents else []
@@ -1193,8 +1110,7 @@ def test_http_fixture_turns_run_with_the_duration_they_get(path: Path) -> None:
                 continue
             info = event.metadata.tack_kit
             assert info.max_seconds <= longest, exchange.request.path
-            # §2.7: the archive run of an idle conversation, the one whose
-            # RUN_STARTED conversation_archived follows, has turnDefaultSeconds.
+            # CONTRACT.md §2.7.
             archive = isinstance(after, Custom) and after.name == CONVERSATION_ARCHIVED
             if archive:
                 assert isinstance(info, ServerSource), exchange.request.path
@@ -1224,8 +1140,7 @@ def test_http_fixture_turns_run_with_the_duration_they_get(path: Path) -> None:
 
 
 def _seeded_keys(log: _Log) -> dict[str, tuple[str, str | None]]:
-    # The keys a seeded log already holds, with their route; the log does not
-    # keep the meaning fields, so those are unknown.
+    # A seeded log does not keep the meaning fields, so those are unknown.
     keys: dict[str, tuple[str, str | None]] = {}
     for record in log.records:
         event, info = record.event, None
@@ -1240,11 +1155,7 @@ def _seeded_keys(log: _Log) -> dict[str, tuple[str, str | None]]:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_replays_follow_the_key_and_its_meaning(path: Path) -> None:
-    # §7.4: a clientTurnId is unique per conversation across the three turn
-    # routes. A new key is accepted with 202; a known one sent again on the
-    # same route with the same meaning fields is a 200 replay; a known one
-    # with another route or other meaning fields answers 409
-    # idempotency_conflict.
+    # CONTRACT.md §7.4.
     fixture = _load(path)
     limits = _limits(fixture)
     keys = {key: _seeded_keys(log) for key, log in _seed_logs(fixture).items()}
@@ -1283,7 +1194,6 @@ _ENDED = {"succeeded", "cancelled", "failed"}
 
 
 def _source(records: list[EventRecord], turn: str) -> str | None:
-    # What started the turn: its RUN_STARTED, or the info of its turn_queued.
     for record in records:
         event = record.event
         if isinstance(event, RunStarted) and event.run_id == turn:
@@ -1300,8 +1210,7 @@ def _source(records: list[EventRecord], turn: str) -> str | None:
 
 
 def _not_cancellable(records: list[EventRecord], turn: str) -> bool:
-    # §5.4 rule 12: a queued card answer, or a server-initiated turn that has
-    # not ended, or a turn steered into one.
+    # CONTRACT.md §5.4 rule 12.
     status = _status(records, turn)
     source = _source(records, _host(records, turn) or turn)
     if status is None or status in _ENDED:
@@ -1310,8 +1219,7 @@ def _not_cancellable(records: list[EventRecord], turn: str) -> bool:
 
 
 def _cancel_index(records: list[EventRecord], turn: str) -> int | None:
-    # Where the turn's own cancel is: its RUN_FINISHED{cancelled}, or its
-    # turn_dequeued{cancelled} (§5.4 rule 12).
+    # CONTRACT.md §5.4 rule 12.
     for n, record in enumerate(records):
         event = record.event
         if (
@@ -1346,10 +1254,7 @@ def _first_end(records: list[EventRecord]) -> int:
 def _writes_only_recovery(
     before: list[EventRecord], appended: list[EventRecord]
 ) -> bool:
-    # §5.3 rule 11: a request that writes nothing of its own still writes the
-    # recovery that is due. So it queues, dequeues and archives nothing, ends
-    # the open run only with a recovery RUN_ERROR, and starts only a turn that
-    # was waiting, or a held server run.
+    # CONTRACT.md §5.3 rule 11.
     waiting = _waiting(before)
     open_run = _open_run(before)
     started = False
@@ -1391,8 +1296,7 @@ DEFAULT_LEASE_TTL_MS = 30_000
 _RECOVERY_CODES = {"turn_lost", "turn_timeout"}
 
 
-# The codes of §7.0 step 9 that a request gets only once the conversation's
-# lookup has passed, so the request touches the conversation (§5.3 rule 11).
+# CONTRACT.md §7.0 step 9, §5.3 rule 11.
 _LOOKED_UP = {
     "conversation_archived",
     "idempotency_conflict",
@@ -1407,8 +1311,6 @@ _LOOKED_UP = {
     "cursor_ahead",
 }
 
-# A 404 for a turn or a card comes from its path id (step 5) when the id is
-# malformed, and from the route's own checks (step 9) when it is well formed.
 _ITEM_NOT_FOUND = {"turn_not_found", "card_not_found"}
 
 _ID_TYPE: TypeAdapter[str] = TypeAdapter(Id)
@@ -1423,7 +1325,7 @@ def _well_formed(segment: str) -> bool:
 
 
 def _deadline(event: RunStarted) -> int:
-    # §5.3 rule 11: the RUN_STARTED timestamp plus the run's own maxSeconds.
+    # CONTRACT.md §5.3 rule 11.
     return event.timestamp + event.metadata.tack_kit.max_seconds * 1000
 
 
@@ -1434,20 +1336,15 @@ def _touches(exchange: Exchange) -> bool:
     if _conversation_of(exchange.request) is None:
         return False
     if response.error == "rate_limited":
-        # The per-caller limit is checked last, after the lookup (step 9).
         return True
     if response.error in _ITEM_NOT_FOUND:
-        # /conversations/{id}/turns/{turnId}/cancel, .../cards/{cardId}/answer
         segments = exchange.request.path.split("?", 1)[0].split("/")
         return _well_formed(segments[4])
     return False
 
 
 def _ends_with_recovery(exchange: Exchange, open_run: str) -> bool:
-    # Rule 11: cancel and archive come first. Only an archive or a cancel of
-    # the open run ends that run itself, with RUN_FINISHED{cancelled}, and
-    # then recovery writes no RUN_ERROR for it. Every other request that
-    # touches the conversation ends it with recovery's RUN_ERROR.
+    # Rule 11.
     ends = [
         record.event
         for record in _parsed(exchange)
@@ -1476,19 +1373,13 @@ def _ends_with_recovery(exchange: Exchange, open_run: str) -> bool:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_recovery_names_the_first_cause(path: Path) -> None:
-    # §5.3 rule 11: recovery writes turn_timeout when the run's deadline is
-    # earlier than its lease's expiry, turn_lost otherwise, only once one of
-    # them is due, and always on the next exchange that touches the
-    # conversation then (§10). A seeded open run's lease, set by its last
-    # record at the latest, expired before the first step and before its
-    # deadline; an `idle` handler keeps its lease, a `dead` one never renews
-    # the lease taken when its RUN_STARTED was written.
+    # CONTRACT.md §5.3 rule 11, §10.
     fixture = _load(path)
     ttl = fixture.settings.lease_ttl_ms if fixture.settings else None
     if ttl is None:
         ttl = DEFAULT_LEASE_TTL_MS
-    # Per conversation, the open run's id, deadline and lease expiry; None
-    # when no handler mode was set before it started.
+    # By conversation: the open run's id, deadline and lease expiry. None means no
+    # handler mode was set before it started.
     open_runs: dict[str, tuple[str, int, float | None]] = {}
     for log in _seed_logs(fixture).values():
         run, deadline, last = None, 0, 0
@@ -1514,8 +1405,6 @@ def test_http_fixture_recovery_names_the_first_cause(path: Path) -> None:
             exchange = step.exchange
             conversation = str(_conversation_of(exchange.request))
             run, deadline, expiry = open_runs.get(conversation, ("", math.inf, None))
-            # Only a request that passes the lookup writes recovery, so one
-            # refused before it appends nothing at all.
             assert _touches(exchange) or not exchange.appended, (
                 f"{exchange.request.path} at {now}: written before the lookup"
             )
@@ -1546,8 +1435,7 @@ def test_http_fixture_recovery_names_the_first_cause(path: Path) -> None:
 
 
 def _waiting(records: list[EventRecord]) -> set[str]:
-    # The user turns waiting behind the open run (§5.3): queued, and neither
-    # started nor dequeued.
+    # CONTRACT.md §5.3.
     waiting: set[str] = set()
     for record in records:
         event = record.event
@@ -1564,10 +1452,7 @@ def _waiting(records: list[EventRecord]) -> set[str]:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_acceptance_comes_after_due_recovery(path: Path) -> None:
-    # §5.3 rule 11: recovery that is due when a turn arrives is written before
-    # the acceptance, and the queue is counted on the log after it (§7.4): a
-    # turn is queued only while fewer than queuedTurnsMax wait, and
-    # turn_queue_full answers only when that many wait.
+    # CONTRACT.md §5.3 rule 11, §7.4.
     fixture = _load(path)
     limit = _limits(fixture)["queuedTurnsMax"]
     logs = _seed_logs(fixture)
@@ -1608,10 +1493,8 @@ def _caller(fixture: HttpFixture, request: Request) -> str:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_orders_never_rest_on_a_minted_id(path: Path) -> None:
-    # §10: a replay renames minted ids only by the order they first appear,
-    # so the byte order of a minted id against another id is unknown. A
-    # current or list expectation therefore never breaks a lastActiveAt tie
-    # (§7.2) between a minted conversation and another one.
+    # Minted ids have no known byte order, so no expectation may depend on one
+    # (CONTRACT.md §7.2, §10).
     fixture = _load(path)
     minted = set(fixture.ids)
     logs = _seed_logs(fixture)
@@ -1667,18 +1550,13 @@ class _Owned:
     archived: bool
 
     def key(self) -> tuple[int, bytes]:
-        # §7.2: by lastActiveAt, then by id compared byte by byte.
+        # CONTRACT.md §7.2.
         return _last_active_at(self.log), self.log.conversation.encode()
 
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_lists_hold_what_the_caller_sees(path: Path) -> None:
-    # §7.2: current is the caller's first non-archived conversation in the
-    # scope, by lastActiveAt and then id, both descending. A list page holds
-    # the caller's conversations in that order: in the scope, or in every
-    # scope the scope check allows, archived or not as asked, after the last
-    # conversation of the page its cursor came from. Only the last page has
-    # no nextCursor.
+    # CONTRACT.md §7.2.
     fixture = _load(path)
     denied = set((fixture.app.denied_scopes if fixture.app else None) or [])
     owned = {
@@ -1755,9 +1633,7 @@ def test_http_fixture_lists_hold_what_the_caller_sees(path: Path) -> None:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_pages_hold_at_most_their_limit(path: Path) -> None:
-    # §2.7 and §7.0: `limit` defaults to the route default (100 for events, 20
-    # for conversations), a lowered maximum lowers that default, and a larger
-    # limit is clamped to the maximum.
+    # CONTRACT.md §2.7, §7.0.
     fixture = _load(path)
     limits = _limits(fixture)
     for exchange in _exchanges(fixture):
@@ -1777,9 +1653,7 @@ def test_http_fixture_pages_hold_at_most_their_limit(path: Path) -> None:
 
 
 def _es_number(value: float) -> str:
-    # The number form of RFC 8785 §3.2.2.3, ECMAScript's Number::toString:
-    # the shortest digits that read back as the same double, which repr
-    # gives, placed as ECMAScript places them.
+    # ECMAScript's Number::toString (RFC 8785 §3.2.2.3).
     if value == 0:
         return "0"
     sign = "-" if value < 0 else ""
@@ -1800,8 +1674,7 @@ def _es_number(value: float) -> str:
 
 
 def _jcs(value: Any) -> str:
-    # RFC 8785: keys sorted by UTF-16 code units, no whitespace, and every
-    # number read as a double (§7.4 compares the parsed values).
+    # RFC 8785: keys sorted by UTF-16 code units, every number a double.
     if (members := _object(value)) is not None:
         keys = sorted(members, key=lambda key: key.encode("utf-16-be"))
         return "{" + ",".join(f"{_jcs(key)}:{_jcs(members[key])}" for key in keys) + "}"
@@ -1844,8 +1717,7 @@ def test_jcs_sorts_keys_and_keeps_true_apart_from_one() -> None:
 
 
 def test_jcs_writes_numbers_as_rfc_8785_does() -> None:
-    # The ECMAScript forms RFC 8785 §3.2.2.3 asks for. A request may put a
-    # fraction in opaque JSON (§2.2), so a check must be able to read one.
+    # The ECMAScript number forms of RFC 8785 §3.2.2.3.
     samples = [
         (0.0, "0"),
         (-0.0, "0"),
@@ -1872,10 +1744,7 @@ def test_jcs_writes_numbers_as_rfc_8785_does() -> None:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_intent_labels_follow_the_capabilities(path: Path) -> None:
-    # §4.1: an accepted intent's label is that of the first capability listed
-    # for the caller and the scope whose intent and canonical args (§7.4)
-    # match, an absent args counting as {}; else of the first with the same
-    # intent; else there is none. Its RUN_STARTED or turn_queued carries it.
+    # CONTRACT.md §4.1, §7.4.
     fixture = _load(path)
     listed = (fixture.app.capabilities if fixture.app else None) or {}
     scopes = {seed.conversation.id: seed.conversation.scope for seed in fixture.seed}
@@ -1906,7 +1775,6 @@ def test_http_fixture_intent_labels_follow_the_capabilities(path: Path) -> None:
 
 
 def _run_info(event: Any, turn: str) -> Any:
-    # The RunInfo a RUN_STARTED or a turn_queued gives the turn, if it names it.
     if isinstance(event, RunStarted) and event.run_id == turn:
         return event.metadata.tack_kit
     if isinstance(event, Custom) and event.name == TURN_QUEUED:
@@ -1917,8 +1785,7 @@ def _run_info(event: Any, turn: str) -> Any:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_settings_stay_within_the_contract(path: Path) -> None:
-    # §2.7: a limit stays positive and is never raised, except the run
-    # durations: turnMaxSeconds up to 86 400 s, and the other two up to it.
+    # CONTRACT.md §2.7.
     fixture = _load(path)
     settings = fixture.settings
     limits = _limits(fixture)
@@ -1935,8 +1802,7 @@ def test_http_fixture_settings_stay_within_the_contract(path: Path) -> None:
 
 
 def test_stream_body_matches_without_retry_and_comments() -> None:
-    # §10: a server's stream matches a fixture's bodyText once its optional
-    # leading retry line and its comment lines are removed.
+    # CONTRACT.md §10.
     fixture = _load(FIXTURES_DIR / "http/events-and-stream.json")
     texts = [
         exchange.response.body_text
@@ -1954,10 +1820,7 @@ def test_stream_body_matches_without_retry_and_comments() -> None:
 
 @pytest.mark.parametrize("path", _by_name(HTTP_FILES))
 def test_http_fixture_ids_are_listed_in_order_of_first_appearance(path: Path) -> None:
-    # §10: a replay renames the server's ids to `ids` in the order they first
-    # appear, exchange by exchange, in the appended records and then the body.
-    # Ids other than conversation ids live within their conversation (§2.9
-    # rule 4), so a seed's ids are known only there.
+    # CONTRACT.md §10, §2.9 rule 4.
     fixture = _load(path)
     conversations = {seed.conversation.id for seed in fixture.seed}
     seeded = {
@@ -1980,7 +1843,7 @@ def test_http_fixture_ids_are_listed_in_order_of_first_appearance(path: Path) ->
                 minted.append(value)
 
     assert minted == fixture.ids
-    # §2.3: `current` names a route, so no conversation has it as its id.
+    # CONTRACT.md §2.3.
     assert "current" not in conversations | set(fixture.ids)
 
 
@@ -1999,9 +1862,6 @@ def _ids_in(values: Any) -> Iterator[str]:
             yield from _ids_in(value)
     for value in _array(values) or []:
         yield from _ids_in(value)
-
-
-# Boundaries of §2.5 and §2.7 -----------------------------------------------------
 
 
 def _turn_bodies(path: Path) -> Iterator[tuple[int, Any]]:
@@ -2037,7 +1897,7 @@ def test_body_rules_cases_sit_on_the_limits() -> None:
         (202, 16384),
         (422, 16385),
     ]
-    # §2.5: a control character with a short escape counts as those two bytes.
+    # CONTRACT.md §2.5.
     assert newlines == [(202, 16384), (422, 16385)]
 
 
@@ -2066,8 +1926,7 @@ def test_json_size_counts_compact_utf8_bytes() -> None:
 
 
 def test_create_window_retry_after_counts_from_created_at() -> None:
-    # §2.7: a conversation counts while less than 60 000 ms have passed since
-    # its createdAt; Retry-After is the seconds, rounded up, until one leaves.
+    # CONTRACT.md §2.7.
     fixture = _load(FIXTURES_DIR / "http/create-window.json")
     callers = {"Bearer tok-alice": "alice", "Bearer tok-bob": "bob"}
     limit = _limits(fixture)["conversationsCreatePerMinute"]

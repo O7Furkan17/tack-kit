@@ -1,10 +1,7 @@
 """Checks every append against the ordering rules before it is written.
 
-The server builds its appends itself, so a refused append is a bug in the
-server or an app event the contract forbids (CONTRACT.md §5.6 rule 23). The
-guard reads only the conversation's small state and the cards the append
-names, so its cost does not grow with the log. An id used twice is therefore
-not its concern: the server mints every id, and the store keeps them unique.
+A refused append is a server bug or an app event the contract forbids
+(CONTRACT.md §5.6 rule 23). Unique ids are left to the store.
 """
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -116,18 +113,10 @@ _LIBRARY_ERRORS: Final = frozenset({"turn_failed", "turn_lost", "turn_timeout"})
 
 
 class LogViolationError(Exception):
-    """An append the contract forbids.
-
-    Attributes:
-        rule: The broken rule, a key of `RULES`.
-    """
+    """An append the contract forbids; `rule` is a key of `RULES`."""
 
     def __init__(self, rule: str) -> None:
-        """Create the error for a rule.
-
-        Args:
-            rule: A key of `RULES`.
-        """
+        """Create the error for a key of `RULES`."""
         super().__init__(f"{rule}: {RULES[rule]}")
         self.rule = rule
 
@@ -137,8 +126,7 @@ class Applied:
     """What an append leaves behind.
 
     Attributes:
-        state: The conversation's state after the append. A run the append
-            started has no lease yet.
+        state: The state after the append. A run it started has no lease yet.
         cards: The cards the append opened or closed, by id.
     """
 
@@ -147,7 +135,6 @@ class Applied:
 
 
 def _steers(event: ChatEvent, turn_id: str) -> bool:
-    # Whether the event is the notice that steers `turn_id` (§5.2).
     if not (isinstance(event, Custom) and event.name == TURN_DEQUEUED):
         return False
     value = event.value
@@ -163,8 +150,6 @@ def _is_closing(event: ChatEvent) -> bool:
 
 
 class _Append:
-    """One append in progress: the state so far and what the append still owes."""
-
     def __init__(
         self,
         state: ConversationState,
@@ -183,7 +168,7 @@ class _Append:
         self._archived = False
         self._changed: dict[str, CardRow] = {}
         self._known = cards
-        # The rule the next event must meet, with the test that tells.
+        # The rule the next event must meet, with its test.
         self._owed: tuple[str, Callable[[ChatEvent], bool]] | None = None
         self._count = 0
         self._user_message = False
@@ -192,9 +177,9 @@ class _Append:
         self._closed_here = False
         self._cancelled_here = False
         self._archive_dequeued = False
-        # Turns sent now that must join the run this append started (§7.5).
+        # Sent turns that must join the run this append started (§7.5).
         self._joining: list[str] = []
-        # Rule 17 orders only the items that were open before the append.
+        # Rule 17 orders only the items open before the append.
         self._closed_tools: list[str] = []
         self._message_closed = False
         self._tool_closed_late = False
@@ -282,9 +267,7 @@ class _Append:
         elif self._queue:
             if info.source != "server":
                 raise LogViolationError("unannounced_turn")
-            # A server run waits without a notice (rule 8), so only a state
-            # the server kept lists it. A state rebuilt from the log cannot
-            # tell whether this run waited its turn.
+            # A rebuilt state does not list waiting server runs (rule 8).
             if not self._rebuilt:
                 raise LogViolationError("queue_order")
         elif isinstance(info, CardSource):
@@ -383,7 +366,7 @@ class _Append:
             raise LogViolationError("card_not_open")
         if row.kind != kind:
             raise LogViolationError("card_kind")
-        # Compared as JSON, where 1 and true differ; Python holds them equal.
+        # Compared as JSON: Python holds 1 and True equal.
         if content.actions != row.opened.actions or to_json(content.data) != to_json(
             row.opened.data
         ):
@@ -421,9 +404,8 @@ class _Append:
             assert self._run is not None
             if self._cancelled_here or any(e.source != "server" for e in self._queue):
                 raise LogViolationError("archive_form")
-            # An archive ends a run that was open before the append, or is
-            # its own server run and nothing else: RUN_STARTED, then the
-            # notice as the append's second event.
+            # An archive ends a run open before the append, or is its own server run
+            # and nothing else.
             if self._run_started_here and (
                 self._count != 2 or self._run.source != "server"
             ):
@@ -452,8 +434,7 @@ class _Append:
         self._queue.remove(entry)
 
     def _send_now(self, turn_id: str) -> None:
-        # §7.5: decided on the log as it stands, so the notice opens its
-        # append. Held server runs have no record and do not count.
+        # The notice opens its append (§7.5). Held server runs do not count.
         users: list[QueueEntry] = []
         for entry in self._queue:
             if entry.source != "server":
@@ -476,13 +457,11 @@ class _Append:
 
     def _steer(self, turn_id: str, message_id: str | None) -> None:
         assert self._run is not None
-        # Taking the head only keeps the queue's order (§5.2): a held server
-        # run or a turn of another kind at the head stops the steering.
+        # Only the head may be taken, which keeps the queue's order (§5.2).
         if self._message is not None:
             raise LogViolationError("steered")
         if self._joining:
-            # A sent turn joining the run that started for it (§7.5); the
-            # owed rule named it.
+            # The owed rule named this turn (§7.5).
             self._joining.pop(0)
             entry = next(e for e in self._queue if e.turn_id == turn_id)
         else:
@@ -511,20 +490,9 @@ def apply(
 ) -> Applied:
     """Check one append and give the state it leaves.
 
-    Args:
-        state: The conversation's state before the append.
-        cards: The card of every snapshot in the append that is not the
-            card's first, by id.
-        events: The events of the append, in order, stamped alike.
-        writer: Who the events come from. An app's handler may not write a
-            `tack-kit.` notice.
-        rebuilt: Whether the state was rebuilt from the log and so cannot
-            list the server runs that wait. A rebuilt state accepts a server
-            run that starts ahead of a waiting turn; a state the server kept
-            refuses it.
-
-    Returns:
-        The state after the append and the cards it changed.
+    `cards` holds the card of every snapshot that is not the card's first. A
+    `rebuilt` state cannot list waiting server runs, so it accepts one that starts
+    ahead of a waiting turn.
 
     Raises:
         LogViolationError: If the append breaks a rule of `RULES`.
@@ -550,21 +518,9 @@ def replay(
 ) -> ConversationState:
     """Rebuild a conversation's state from its log, checking every append.
 
-    The log does not record where an append ends. Records that follow one
-    another with one timestamp are read as one append, unless the caller
-    names the `seq` an append starts at. Two appends may share a timestamp
-    (§2.4). Read as one, they can break a rule that holds for each append,
-    and the log is refused. A caller whose log may hold such appends names
-    where they start.
-
-    Args:
-        records: The log, in `seq` order from 1.
-        created_at: The conversation's `createdAt`.
-        append_starts: The `seq` of each record known to start an append.
-
-    Returns:
-        The state after the last record. Leases and held server runs leave
-        no record, so it has neither.
+    Records that share a timestamp are read as one append. Two appends may share
+    one (§2.4), so name in `append_starts` the `seq` of each known start. The
+    result has no leases and no held server runs.
 
     Raises:
         LogViolationError: If the log breaks a rule of `RULES`.

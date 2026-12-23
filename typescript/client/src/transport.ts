@@ -10,23 +10,16 @@ import { TackKitError, clientError } from './errors.js';
 /** Why the client asks for a token. */
 export interface TokenRequest {
   /**
-   * True when the server refused the last token with `401`. The provider
-   * must then return a new token, not a cached one.
+   * True after a `401`: the provider must return a new token, not a cached one.
    */
   readonly refresh: boolean;
 }
 
 /** The connection settings shared by every request. */
 export interface TransportOptions {
-  /**
-   * The URL the route paths are appended to, absolute or relative to the
-   * page. Any account or version segment belongs here (CONTRACT.md §7.0).
-   */
+  /** Absolute or relative to the page, with any account or version segment. */
   readonly baseUrl: string;
-  /**
-   * Returns the Bearer token for a request, or undefined to send none, as
-   * with cookie authentication.
-   */
+  /** Returns the Bearer token for a request, or undefined to send none. */
   readonly getToken?: (
     request: TokenRequest,
   ) => string | undefined | Promise<string | undefined>;
@@ -49,31 +42,25 @@ export type TransportTarget =
       readonly url?: never;
     }
   | {
-      /**
-       * A URL used as given, never joined to the base URL. A relative URL is
-       * resolved as `fetch` resolves it, against the page.
-       */
+      /** Used as given, never joined to the base URL. */
       readonly url: string;
       readonly path?: never;
     };
 
 /** One request. */
 export type TransportRequest = TransportTarget & {
-  /** The HTTP method. */
   readonly method: 'GET' | 'POST';
-  /** The query parameters. */
   readonly query?: Readonly<Record<string, QueryValue>>;
   /** The JSON body of a `POST`. */
   readonly body?: unknown;
   /** The `Accept` header. Defaults to `application/json`. */
   readonly accept?: string;
-  /** Aborts the request. */
   readonly signal?: AbortSignal;
   /** False for `/health`, which takes no credentials (CONTRACT.md §7.8). */
   readonly authenticated?: boolean;
   /**
-   * False for `/health`: its header names the server's default version,
-   * which need not be the one the client is served (CONTRACT.md §1.5).
+   * False for `/health`, whose header names the server's default version
+   * (CONTRACT.md §1.5).
    */
   readonly checkVersion?: boolean;
 };
@@ -95,10 +82,9 @@ const MONTHS = [
   'Dec',
 ] as const;
 const MONTH = `(${MONTHS.join('|')})`;
-// RFC 9110 §5.6.7 allows the second 60, a leap second.
+// The second 60 is a leap second.
 const TIME = '([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9]|60)';
-// The three HTTP-date forms of RFC 9110 §5.6.7: IMF-fixdate, then the
-// obsolete RFC 850 and asctime forms, which recipients must also accept.
+// The three HTTP-date forms of RFC 9110 §5.6.7.
 const IMF_FIXDATE = new RegExp(
   `^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), ([0-9]{2}) ${MONTH} ([0-9]{4}) ${TIME} GMT$`,
 );
@@ -109,7 +95,7 @@ const ASCTIME_DATE = new RegExp(
   `^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ${MONTH} ([0-9 ][0-9]) ${TIME} ([0-9]{4})$`,
 );
 
-// CONTRACT.md §8.7 and §9.1: the statuses worth trying again.
+// CONTRACT.md §8.7 and §9.1.
 function isRetryableStatus(status: number): boolean {
   return status >= 500 || status === 408 || status === 429;
 }
@@ -118,10 +104,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Reads an HTTP-date, which is always GMT. `Date.parse` alone is no check:
- * it takes many other strings for a date, and reads asctime as local time.
- */
+/** `Date.parse` accepts too much and reads asctime as local time. */
 function httpDate(text: string, now: number): number | undefined {
   let fields: string[];
   let match = IMF_FIXDATE.exec(text);
@@ -130,8 +113,7 @@ function httpDate(text: string, now: number): number | undefined {
     fields = [year, month, day, ...time];
   } else if ((match = RFC850_DATE.exec(text)) !== null) {
     const [, day = '', month = '', year = '', ...time] = match;
-    // RFC 9110 §5.6.7: a two-digit year that would lie more than 50 years
-    // ahead is in the century before.
+    // More than 50 years ahead means the century before (RFC 9110 §5.6.7).
     const thisYear = new Date(now).getUTCFullYear();
     let full = thisYear - (thisYear % 100) + Number(year);
     if (full > thisYear + 50) full -= 100;
@@ -160,20 +142,11 @@ function httpDate(text: string, now: number): number | undefined {
     seconds,
   ].map(Number);
   const date = new Date(Date.UTC(y, month, d, h, m, sec));
-  // The patterns hold the time in range; `Date.UTC` would roll a day such as
-  // 31 Feb over into the next month.
+  // `Date.UTC` rolls a day such as 31 Feb over into March.
   return date.getUTCMonth() === month ? date.getTime() : undefined;
 }
 
-/**
- * Reads a `Retry-After` value in either form the contract allows
- * (CONTRACT.md §7.9): delta-seconds, or an HTTP-date in any of the three
- * forms of RFC 9110 §5.6.7.
- *
- * @param value - The header value, or null when the header is absent.
- * @param now - The current time in milliseconds.
- * @returns The wait in milliseconds, or undefined when there is no usable value.
- */
+/** Reads a `Retry-After` value as a wait in milliseconds (CONTRACT.md §7.9). */
 export function parseRetryAfter(
   value: string | null,
   now: number,
@@ -196,11 +169,6 @@ export class Transport {
   private negotiatedVersion: string | undefined;
   private warned = false;
 
-  /**
-   * Creates a transport.
-   *
-   * @param options - The connection settings.
-   */
   constructor(options: TransportOptions) {
     this.options = options;
   }
@@ -216,10 +184,8 @@ export class Transport {
   }
 
   /**
-   * Calls `listener` when the transport stops for good.
-   *
-   * @param listener - Receives the error that stopped the transport.
-   * @returns The function that removes the listener.
+   * Calls `listener` when the transport stops for good; returns its unsubscribe
+   * function.
    */
   onFatal(listener: (error: TackKitError) => void): () => void {
     this.fatalListeners.add(listener);
@@ -229,11 +195,8 @@ export class Transport {
   }
 
   /**
-   * Records the version a response names and stops the transport when it is
+   * Records a response's version, and stops the transport when it is
    * incompatible (CONTRACT.md §1.5).
-   *
-   * @param version - The server's version, or null when the response has none.
-   * @throws TackKitError `contract_mismatch` when the version is incompatible.
    */
   acceptVersion(version: string | null): void {
     if (version === null || parseContractVersion(version) === undefined) {
@@ -253,13 +216,8 @@ export class Transport {
   }
 
   /**
-   * Makes the version `/health` chose the negotiated one. It replaces a
-   * version an earlier response header reported, because `/health` lists
-   * every version the server serves (CONTRACT.md §1.5).
-   *
-   * @param version - The version `/health` lists that the server answers
-   *   this client in.
-   * @throws TackKitError `contract_mismatch` when the version is incompatible.
+   * Replaces a version from an earlier header with the one chosen from
+   * `/health` (CONTRACT.md §1.5).
    */
   negotiate(version: string): void {
     if (!isCompatibleContract(version, CONTRACT_VERSION)) {
@@ -277,13 +235,7 @@ export class Transport {
     );
   }
 
-  /**
-   * Stops the transport for good: every later request fails with `error`
-   * without being sent.
-   *
-   * @param error - The reason.
-   * @throws The same error, so a caller can stop in one statement.
-   */
+  /** Stops the transport for good and throws `error`. */
   stop(error: TackKitError): never {
     if (this.fatalError === undefined) {
       this.fatalError = error;
@@ -293,14 +245,9 @@ export class Transport {
   }
 
   /**
-   * Sends a request and returns its successful response.
-   *
-   * @param request - The request.
-   * @returns A response with a 2xx status.
-   * @throws TackKitError for an error response, a network failure or a
-   *   contract mismatch. An aborted request rejects with the abort reason,
-   *   and a body that `JSON.stringify` cannot encode with its `TypeError`,
-   *   before anything is sent.
+   * Sends a request and returns its 2xx response. Rejects with a
+   * `TackKitError`, the abort reason, or the `TypeError` of a body that JSON
+   * cannot encode.
    */
   async send(request: TransportRequest): Promise<Response> {
     let response = await this.attempt(request, false);
@@ -309,7 +256,7 @@ export class Transport {
       request.authenticated !== false &&
       this.options.getToken !== undefined
     ) {
-      // CONTRACT.md §8.7: refresh the token and retry once.
+      // Refresh the token and retry once (CONTRACT.md §8.7).
       await response.body?.cancel();
       response = await this.attempt(request, true);
     }
@@ -317,14 +264,7 @@ export class Transport {
     throw await this.errorOf(response);
   }
 
-  /**
-   * Sends a request and returns the JSON object of its response.
-   *
-   * @param request - The request.
-   * @returns The parsed body.
-   * @throws TackKitError as {@link Transport.send}, and `network` when the
-   *   body is not a JSON object.
-   */
+  /** Sends a request and returns the JSON object of its response. */
   async json(request: TransportRequest): Promise<Record<string, unknown>> {
     const response = await this.send(request);
     let body: unknown;
@@ -369,11 +309,9 @@ export class Transport {
     request: TransportRequest,
     refresh: boolean,
   ): Promise<Response> {
-    // CONTRACT.md §1.5: once stopped, nothing more is sent, not even the
-    // retry of a request that was already on its way.
+    // Also stops the retry of a request already on its way (CONTRACT.md §1.5).
     this.throwIfStopped();
-    // A body or a query that cannot be encoded is the caller's error, thrown
-    // as it is: nothing was sent, so it must not look like an outage.
+    // An encoding error is the caller's, so it is thrown as it is.
     const url = this.url(request);
     const body =
       request.body === undefined ? undefined : JSON.stringify(request.body);
@@ -435,8 +373,7 @@ export class Transport {
       typeof body.code !== 'string' ||
       typeof body.message !== 'string'
     ) {
-      // CONTRACT.md §9.4: an error without an error body is `network`, and
-      // keeps its status so that a refusal is still told from an outage.
+      // `network` keeps the status, to tell a refusal from an outage (§9.4).
       const { status } = response;
       return new TackKitError({
         code: 'network',
@@ -450,8 +387,7 @@ export class Transport {
       code: body.code,
       message: body.message,
       status: response.status,
-      // CONTRACT.md §9.1: without `retryable`, a code §9.2 does not list
-      // follows its status, so an app's own 503 is still retried.
+      // A code that §9.2 does not list follows its status (CONTRACT.md §9.1).
       retryable:
         typeof body.retryable === 'boolean'
           ? body.retryable

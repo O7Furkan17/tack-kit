@@ -107,7 +107,7 @@ _ALLOW_HEADERS: Final = "Authorization, Content-Type, Last-Event-ID, Tack-Kit-Co
 _EXPOSE_HEADERS: Final = "Tack-Kit-Contract, Retry-After"
 _CORS_MAX_AGE: Final = "600"
 _HOST_POLL_SECONDS: Final = 0.25
-_RETRY_MS: Final = 1000
+_RETRY_MS: Final = 3000
 _KEEPALIVE_MS: Final = 15_000
 _ID_ERRORS: Final = {
     "{id}": "conversation_not_found",

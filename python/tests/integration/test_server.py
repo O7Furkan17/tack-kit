@@ -350,7 +350,7 @@ def test_a_stream_writes_a_first_block_at_once_so_proxies_pass_the_head_on() -> 
         async with app.running():
             conv = await conversation(client)
             async with client.stream(f"/conversations/{conv}/stream?after=0") as s:
-                assert s.messages[1]["body"] == b"retry: 1000\n\n"
+                assert s.messages[1]["body"] == b"retry: 3000\n\n"
                 assert s.seqs() == []
 
     asyncio.run(scenario())

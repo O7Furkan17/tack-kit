@@ -10,6 +10,7 @@ import {
   type TimelineStore,
   type TurnAccepted,
   type CancelResult,
+  type SendNowResult,
   type UnknownEvent,
   createTimelineStore,
   decodeEvent,
@@ -178,6 +179,8 @@ export interface ConversationSession {
   retryTurn(turnId: string): Promise<TurnAccepted>;
   /** Cancels a turn. {@link ConversationSession.close} does not abort it. */
   cancelTurn(turnId: string): Promise<CancelResult>;
+  /** Send the queued text turns up to `turnId` now (CONTRACT.md §7.5). */
+  sendNow(turnId: string): Promise<SendNowResult>;
   /**
    * Archives the conversation. {@link ConversationSession.close} does not abort
    * it.
@@ -421,6 +424,10 @@ class Session implements ConversationSession {
 
   cancelTurn(turnId: string): Promise<CancelResult> {
     return this.client.cancelTurn(this.conversationId, turnId);
+  }
+
+  sendNow(turnId: string): Promise<SendNowResult> {
+    return this.client.sendNow(this.conversationId, turnId);
   }
 
   async archive(): Promise<Conversation> {

@@ -2,6 +2,7 @@ import {
   type AnswerCard,
   CONTRACT_VERSION,
   type CancelResult,
+  type SendNowResult,
   type CapabilityList,
   type Conversation,
   type ConversationList,
@@ -107,6 +108,10 @@ export interface ChatClient {
   ): Promise<TurnAccepted>;
   /** Cancels a turn. Idempotent. */
   cancelTurn(id: string, turnId: string): Promise<CancelResult>;
+  /**
+   * Send the queued text turns up to `turnId` now, together (CONTRACT.md §7.5).
+   */
+  sendNow(id: string, turnId: string): Promise<SendNowResult>;
   /** Reads one page of a conversation's log. */
   getEvents(
     id: string,
@@ -445,6 +450,16 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
         }),
         'cancel result',
       ) as unknown as CancelResult;
+    },
+    async sendNow(id, turnId) {
+      return withKnownStatus(
+        await transport.json({
+          method: 'POST',
+          path: `/conversations/${segment('conversation', id)}/turns/${segment('turn', turnId)}/send-now`,
+          body: {},
+        }),
+        'send-now result',
+      ) as unknown as SendNowResult;
     },
     async getEvents(id, query = {}, signal) {
       return eventsPageOf(

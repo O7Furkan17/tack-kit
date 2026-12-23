@@ -1990,6 +1990,17 @@ describe('after close', () => {
     expect(session.getState()).toBe(closed);
   });
 
+  it('sends queued turns now in its own conversation', async () => {
+    const session = open();
+    const sent = session.sendNow('t3');
+    await settle();
+    server
+      .take('POST', '/conversations/c1/turns/t3/send-now')
+      .respond(json(200, { turnId: 't3', status: 'running' }));
+
+    expect(await sent).toStrictEqual({ turnId: 't3', status: 'running' });
+  });
+
   it('lets an archive in flight finish without changing the state', async () => {
     const session = open();
     const archived = session.archive();

@@ -121,6 +121,7 @@ describe('requests', () => {
         client.submitIntent(id, { clientTurnId: 'k1', intent: 'go' }),
         client.answerCard(id, 'm1', answer),
         client.cancelTurn(id, 't1'),
+        client.sendNow(id, 't1'),
         client.getEvents(id),
         client.openStream(id, 0),
       ]) {
@@ -146,6 +147,21 @@ describe('requests', () => {
     expect(server.pending).toStrictEqual([
       `/conversations/${longest}/turns/current/cancel`,
     ]);
+  });
+
+  it('send queued turns now through the send-now route', async () => {
+    const client = createChatClient({
+      baseUrl: server.baseUrl,
+      fetch: server.fetch,
+    });
+
+    const sent = client.sendNow('c1', 't3');
+    await settle();
+    const request = server.take('POST', '/conversations/c1/turns/t3/send-now');
+    expect(request.body).toStrictEqual({});
+    request.respond(json(200, { turnId: 't3', status: 'queued' }));
+
+    expect(await sent).toStrictEqual({ turnId: 't3', status: 'queued' });
   });
 
   it('read an unknown turn status as running', async () => {

@@ -80,9 +80,12 @@ Formatting and most rules are enforced by tooling. The rest:
 
 ## Comments
 
-- Document every public API: TSDoc in TypeScript (`@param`, `@returns`,
-  `@throws`, `@example`), Google-style docstrings in Python.
-- Inline comments explain why the code is written this way, not what it does.
+- Document every public API briefly, in one or two sentences where possible:
+  TSDoc in TypeScript, Google-style docstrings in Python. Describe a parameter,
+  field or return value only when its name and type do not explain it.
+- Write an inline comment only when the code cannot be understood without
+  looking elsewhere. Keep it to a line or two that says why, or points to the
+  rule, such as `CONTRACT.md §7.4`.
 - Do not commit commented-out code, author or date notes, or a `TODO` without
   a link to an issue.
 - Write comments as full sentences.

@@ -30,9 +30,10 @@ cd python && uv run ruff format --check && uv run ruff check && uv run pyright &
   references to private projects.
 - TypeScript: named exports only. Exported functions declare their parameter
   and return types (ESLint enforces both).
-- Every public API has a TSDoc comment or a Google-style docstring.
-- Comments explain why, not what. No commented-out code and no `TODO` without
-  an issue link.
+- Every public API has a short TSDoc comment or Google-style docstring.
+- Comment only where the code cannot be understood without looking elsewhere,
+  in a line or two that says why, not what. No commented-out code
+  and no `TODO` without an issue link.
 - A change to the wire contract updates the Python models, the generated
   schema, the TypeScript types and the fixtures in the same pull request.
   `pnpm contract:generate` regenerates the schema,

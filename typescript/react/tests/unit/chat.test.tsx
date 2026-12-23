@@ -1,7 +1,8 @@
-import type {
-  ChatClient,
-  ConversationSession,
-  SessionState,
+import {
+  type ChatClient,
+  type ConversationSession,
+  type SessionState,
+  TackKitError,
 } from '@tack-kit/client';
 import type { Timeline, TimelineItem } from '@tack-kit/core';
 import { StrictMode, act } from 'react';
@@ -19,6 +20,7 @@ const IDLE: SessionState = {
   archived: false,
   sentTurns: [],
   answeringCards: [],
+  replayedTo: 0,
 };
 
 function timeline(
@@ -227,6 +229,17 @@ describe('Chat', () => {
     expect(session.sendNow).toHaveBeenCalledWith('t3');
   });
 
+  it('marks the answer of a stopped turn', () => {
+    const session = new FakeSession();
+    session.current = timeline(RUNNING.items, { t1: 'cancelled' });
+    render(session);
+
+    expect(container.querySelector('.tk-assistant')?.textContent).toBe(
+      'Hel Stopped',
+    );
+    expect(container.querySelector('.tk-user')?.textContent).toBe('Hi');
+  });
+
   it('removes a queued turn by cancelling it', () => {
     const session = new FakeSession();
     session.current = timeline(
@@ -256,6 +269,39 @@ describe('Chat', () => {
     });
 
     expect(status?.textContent).toBe('Answer stopped.');
+  });
+
+  it('announces nothing for answers that ended before the page opened', () => {
+    const session = new FakeSession();
+    session.state = { ...IDLE, replayedTo: 40 };
+    session.current = { ...RUNNING, cursor: 30 };
+    render(session);
+
+    act(() => {
+      session.show({
+        ...timeline(RUNNING.items, { t1: 'succeeded' }),
+        cursor: 40,
+      });
+    });
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('');
+
+    act(() => {
+      session.show({
+        ...RUNNING,
+        turns: { t1: 'running' },
+        openRunId: 't1',
+        cursor: 41,
+      });
+    });
+    act(() => {
+      session.show({
+        ...timeline(RUNNING.items, { t1: 'succeeded' }),
+        cursor: 42,
+      });
+    });
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Answer finished.',
+    );
   });
 
   it('offers to retry a failed turn the session can resend', () => {
@@ -299,6 +345,58 @@ describe('Chat', () => {
     expect(container.querySelector('[role="log"]')?.textContent).toContain(
       'Queued hi',
     );
+  });
+});
+
+describe('Chat connection line', () => {
+  it('says reconnecting only after the session was open', () => {
+    const session = new FakeSession();
+    session.state = { ...IDLE, connection: 'connecting' };
+    render(session);
+    const line = (): string | null | undefined =>
+      container.querySelector('.tk-connection')?.textContent;
+    expect(line()).toBe('');
+
+    act(() => {
+      session.state = IDLE;
+      session.show(session.current);
+    });
+    act(() => {
+      session.state = { ...IDLE, connection: 'connecting' };
+      session.show(session.current);
+    });
+
+    expect(line()).toBe('Reconnecting…');
+
+    const next = new FakeSession();
+    next.state = { ...IDLE, connection: 'connecting' };
+    render(next);
+    expect(line()).toBe('');
+  });
+});
+
+describe('Chat failure', () => {
+  it('says why the session stopped and restarts it on request', () => {
+    const session = new FakeSession();
+    session.state = {
+      ...IDLE,
+      connection: 'failed',
+      error: new TackKitError({
+        code: 'conversation_not_found',
+        message: 'This conversation was not found.',
+        status: 404,
+        retryable: false,
+      }),
+    };
+    render(session);
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'This conversation was not found.',
+    );
+    act(() => {
+      button('Reconnect')?.click();
+    });
+    expect(session.start).toHaveBeenCalledOnce();
   });
 });
 

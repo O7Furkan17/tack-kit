@@ -1,4 +1,4 @@
-import type { ConversationSession, SentTurn } from '@tack-kit/client';
+import type { ConversationSession } from '@tack-kit/client';
 import {
   type OptimisticItem,
   type PendingItem,
@@ -31,9 +31,11 @@ export interface ChatLabels {
   readonly thinking: string;
   readonly finished: string;
   readonly stopped: string;
+  readonly stoppedMark: string;
   readonly failed: string;
   readonly reconnecting: string;
   readonly offline: string;
+  readonly reconnect: string;
   readonly archived: string;
 }
 
@@ -51,9 +53,11 @@ export const defaultChatLabels: ChatLabels = {
   thinking: 'Thinking',
   finished: 'Answer finished.',
   stopped: 'Answer stopped.',
+  stoppedMark: 'Stopped',
   failed: 'The answer failed.',
   reconnecting: 'Reconnecting…',
-  offline: 'Connection lost. Retrying.',
+  offline: 'The connection stopped.',
+  reconnect: 'Reconnect',
   archived: 'This conversation is archived.',
 };
 
@@ -80,7 +84,9 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
   const rows = withOptimisticTurns(timeline, state.sentTurns).filter(
     (item) => item.kind !== 'pending',
   );
-  const announcement = useAnnouncement(timeline, words);
+  const announcement = useAnnouncement(timeline, state.replayedTo, words);
+  const openedFor = useRef<ConversationSession>(undefined);
+  if (state.connection === 'open') openedFor.current = session;
   const stop = (): void => {
     if (running !== undefined) void session.cancelTurn(running);
   };
@@ -89,7 +95,7 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
     <div className="tk-chat">
       <Transcript
         rows={rows}
-        sentTurns={state.sentTurns}
+        turns={timeline.turns}
         session={session}
         words={words}
         thinking={running !== undefined && !hasAnswerText(timeline, running)}
@@ -105,9 +111,28 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
         onStop={stop}
         words={words}
       />
-      <p className="tk-connection" aria-hidden="true">
-        {connectionLine(state.connection, state.archived, words)}
-      </p>
+      {state.connection === 'failed' ? (
+        <p className="tk-connection" role="alert">
+          {state.error?.message ?? words.offline}{' '}
+          <button
+            type="button"
+            onClick={() => {
+              session.start();
+            }}
+          >
+            {words.reconnect}
+          </button>
+        </p>
+      ) : (
+        <p className="tk-connection" aria-hidden="true">
+          {connectionLine(
+            state.connection,
+            openedFor.current === session,
+            state.archived,
+            words,
+          )}
+        </p>
+      )}
       <div role="status" className="tk-visually-hidden">
         {announcement}
       </div>
@@ -127,18 +152,22 @@ function hasAnswerText(timeline: Timeline, turnId: string): boolean {
 
 function connectionLine(
   connection: string,
+  connected: boolean,
   archived: boolean,
   words: ChatLabels,
 ): string {
   if (archived) return words.archived;
-  if (connection === 'connecting') return words.reconnecting;
-  if (connection === 'failed') return words.offline;
+  if (connection === 'connecting' && connected) return words.reconnecting;
   return '';
 }
 
 // The transcript does not announce itself, since every streamed word would be
-// read out; this says once how each answer ended.
-function useAnnouncement(timeline: Timeline, words: ChatLabels): string {
+// read out; this says once how each live answer ended.
+function useAnnouncement(
+  timeline: Timeline,
+  replayedTo: number | undefined,
+  words: ChatLabels,
+): string {
   const [said, setSaid] = useState('');
   const last = useRef<string | undefined>(undefined);
   const open = timeline.openRunId;
@@ -146,17 +175,18 @@ function useAnnouncement(timeline: Timeline, words: ChatLabels): string {
     const ended = last.current;
     last.current = open;
     if (ended === undefined || ended === open) return;
+    if (replayedTo === undefined || timeline.cursor <= replayedTo) return;
     const status = timeline.turns[ended];
     if (status === 'succeeded') setSaid(words.finished);
     else if (status === 'cancelled') setSaid(words.stopped);
     else if (status === 'failed') setSaid(words.failed);
-  }, [open, timeline.turns, words]);
+  }, [open, timeline.turns, timeline.cursor, replayedTo, words]);
   return said;
 }
 
 interface TranscriptProps {
   readonly rows: readonly (TimelineItem | OptimisticItem)[];
-  readonly sentTurns: readonly SentTurn[];
+  readonly turns: Timeline['turns'];
   readonly session: ConversationSession;
   readonly words: ChatLabels;
   readonly thinking: boolean;
@@ -165,6 +195,7 @@ interface TranscriptProps {
 
 function Transcript({
   rows,
+  turns,
   session,
   words,
   thinking,
@@ -197,6 +228,12 @@ function Transcript({
         <Row
           key={rowKey(item, index)}
           item={item}
+          stopped={
+            item.kind === 'message' &&
+            item.role === 'assistant' &&
+            item.turnId !== undefined &&
+            turns[item.turnId] === 'cancelled'
+          }
           session={session}
           words={words}
           renderItem={renderItem}
@@ -230,17 +267,25 @@ function rowKey(item: TimelineItem | OptimisticItem, index: number): string {
 
 interface RowProps {
   readonly item: TimelineItem | OptimisticItem;
+  readonly stopped: boolean;
   readonly session: ConversationSession;
   readonly words: ChatLabels;
   readonly renderItem: ((item: TimelineItem) => ReactNode) | undefined;
 }
 
-function Row({ item, session, words, renderItem }: RowProps): ReactNode {
+function Row({
+  item,
+  stopped,
+  session,
+  words,
+  renderItem,
+}: RowProps): ReactNode {
   switch (item.kind) {
     case 'message':
       return (
         <div className={`tk-row tk-${item.role}`} data-state={item.state}>
           {item.text}
+          {stopped && <span className="tk-stopped"> {words.stoppedMark}</span>}
         </div>
       );
     case 'optimistic':

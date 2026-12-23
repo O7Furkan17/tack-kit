@@ -306,6 +306,10 @@ class TurnService:
             ending: Command = Fail(turn_id)
             logger.error("a handler's background write failed", exc_info=failure[0])
         except TurnError as error:
+            if error.__cause__ is not None:
+                logger.warning(
+                    "a handler ended the turn with %s", error.code, exc_info=error
+                )
             ending = Fail(turn_id, AppError(error.code, error.message, error.retryable))
         except Exception:
             logger.exception("a handler failed")

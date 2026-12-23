@@ -18,6 +18,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.optional-dependencies]
+openai = ["openai>=3,<4"]
+
 [project.urls]
 Repository = "https://github.com/O7Furkan17/tack-kit"
 
@@ -40,6 +43,7 @@ exclude = [
 [dependency-groups]
 dev = [
     "jsonschema>=4.26.0",
+    "openai>=3.76.1",
     "pyright>=1.1.414",
     "pytest>=9.2",
     "ruff>=0.17",

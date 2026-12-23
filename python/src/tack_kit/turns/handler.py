@@ -15,7 +15,9 @@ from tack_kit.contract.wire import JsonObject
 class TurnError(Exception):
     """Ends the turn with the application's own error (CONTRACT.md §9.3).
 
-    Any other exception ends it with `turn_failed`.
+    Any other exception ends it with `turn_failed`. When a `TurnError` is
+    raised from another exception (`raise ... from error`), the server logs
+    both as a warning.
 
     Args:
         code: A machine-readable code that is not one of the library's.

@@ -359,6 +359,36 @@ async def test_a_turn_error_ends_the_turn_with_the_apps_code() -> None:
         )
 
 
+async def test_a_turn_error_raised_from_another_error_logs_that_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def handler(turn: TurnInput, out: RunEmitter) -> None:
+        try:
+            raise ValueError("provider said no")
+        except ValueError as error:
+            raise TurnError("model_refused", "The model refused.") from error
+
+    async def plain(turn: TurnInput, out: RunEmitter) -> None:
+        try:
+            raise ValueError("only context")
+        except ValueError:
+            raise TurnError("quota_exceeded", "You used up today's quota.")  # noqa: B904
+
+    async with chat(plain) as c:
+        await c.send("k1")
+        await settle()
+    assert not [r for r in caplog.records if r.name == "tack_kit.turns"]
+    async with chat(handler) as c:
+        await c.send("k1")
+        await settle()
+    logged = [r for r in caplog.records if r.name == "tack_kit.turns"]
+    assert len(logged) == 1
+    assert logged[0].levelname == "WARNING"
+    assert logged[0].exc_info is not None
+    assert "provider said no" in caplog.text
+    assert "model_refused" in logged[0].getMessage()
+
+
 async def test_a_stop_cancels_the_handler_and_drops_the_held_text() -> None:
     cancelled = asyncio.Event()
 

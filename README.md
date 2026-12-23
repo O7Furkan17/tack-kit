@@ -17,12 +17,12 @@ writes what makes it different: its prompts, its tools and its UI cards.
 
 ## Status
 
-tack-kit is in early development and not ready for use. The wire contract
-(`contract/`), `@tack-kit/core` and `@tack-kit/client` are written and tested.
-The Python server and `@tack-kit/react` come next. For now the Python package
-holds the contract models and the rules that decide what a command writes to a
-conversation log, with no server and no storage. Its releases are early
-alphas, not ready for use. Nothing is on npm yet.
+tack-kit is in early development. The wire contract (`contract/`),
+`@tack-kit/core` and `@tack-kit/client` are written and tested. The Python
+package serves the HTTP routes and the event stream, keeps conversations in
+memory and answers with a model through OpenAI-compatible servers, local ones
+included. `@tack-kit/react` comes next. Python releases are early alphas.
+Nothing is on npm yet.
 
 ## Contributing
 

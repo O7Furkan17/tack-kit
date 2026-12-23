@@ -38,7 +38,7 @@ function ConversationView({
   readonly onGone: () => void;
 }): ReactNode {
   // The example server keeps conversations in memory, so a restart loses
-  // them; start the next one instead of showing the error.
+  // them; open a new one instead of leaving the error on screen.
   const session = useConversationSession(client, conversation, {
     onError: (error) => {
       if (error.code === 'conversation_not_found') onGone();

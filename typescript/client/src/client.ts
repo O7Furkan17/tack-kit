@@ -109,7 +109,8 @@ export interface ChatClient {
   /** Cancels a turn. Idempotent. */
   cancelTurn(id: string, turnId: string): Promise<CancelResult>;
   /**
-   * Send the queued text turns up to `turnId` now, together (CONTRACT.md §7.5).
+   * Sends the queued text turn `turnId` and every queued text turn before it
+   * now, together (CONTRACT.md §7.5).
    */
   sendNow(id: string, turnId: string): Promise<SendNowResult>;
   /** Reads one page of a conversation's log. */

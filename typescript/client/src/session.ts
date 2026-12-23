@@ -58,9 +58,10 @@ export interface SessionState {
   /** Cards whose answer this session has sent and the log does not show yet. */
   readonly answeringCards: readonly string[];
   /**
-   * The replay boundary (CONTRACT.md §8.6): records up to this `seq` were in
-   * the log when the session attached, later ones are live. Undefined until
-   * it is captured.
+   * The replay boundary (CONTRACT.md §8.6): records up to this `seq` count as
+   * replayed, later ones as live. Taken from the conversation the session was
+   * created with or first reads, and again after a `cursor_ahead` reset.
+   * Undefined until then.
    */
   readonly replayedTo: number | undefined;
 }
@@ -185,7 +186,10 @@ export interface ConversationSession {
   retryTurn(turnId: string): Promise<TurnAccepted>;
   /** Cancels a turn. {@link ConversationSession.close} does not abort it. */
   cancelTurn(turnId: string): Promise<CancelResult>;
-  /** Send the queued text turns up to `turnId` now (CONTRACT.md §7.5). */
+  /**
+   * Sends the queued text turn `turnId` and every queued text turn before it
+   * now, together (CONTRACT.md §7.5).
+   */
   sendNow(turnId: string): Promise<SendNowResult>;
   /**
    * Archives the conversation. {@link ConversationSession.close} does not abort

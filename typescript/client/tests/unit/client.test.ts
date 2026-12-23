@@ -84,25 +84,69 @@ describe('requests', () => {
     });
   });
 
-  it('escape ids in the path and leave unset query parameters out', async () => {
+  it('put ids in the path and leave unset query parameters out', async () => {
     const client = createChatClient({
       baseUrl: server.baseUrl,
       fetch: server.fetch,
     });
 
-    void client.answerCard('a/b', 'c d', { clientTurnId: 'k1', action: 'ok' });
+    void client.answerCard('c-1', 'm_2', { clientTurnId: 'k1', action: 'ok' });
     void client.listConversations({ scope: 'page:42', archived: true });
     void client.getEvents('c1', { after: 7 });
     await settle();
 
     expect(server.pending).toStrictEqual([
-      '/conversations/a%2Fb/cards/c%20d/answer',
+      '/conversations/c-1/cards/m_2/answer',
       '/conversations?scope=page%3A42&archived=true',
       '/conversations/c1/events?after=7',
     ]);
     expect(
       server.take('POST', server.pending[0] ?? '').headers.has('Authorization'),
     ).toBe(false);
+  });
+
+  it('send nothing for an id no server mints and reject with its 404', async () => {
+    const client = createChatClient({
+      baseUrl: server.baseUrl,
+      fetch: server.fetch,
+    });
+    const longest = 'a'.repeat(128);
+    const answer = { clientTurnId: 'k1', action: 'ok' };
+
+    // `current` names a route of its own (CONTRACT.md §2.3).
+    for (const id of ['..', '.', '', 'a/b', 'c1\n', `${longest}a`, 'current']) {
+      for (const refused of [
+        client.getConversation(id),
+        client.archiveConversation(id),
+        client.submitTurn(id, { clientTurnId: 'k1', text: 'Hi' }),
+        client.submitIntent(id, { clientTurnId: 'k1', intent: 'go' }),
+        client.answerCard(id, 'm1', answer),
+        client.cancelTurn(id, 't1'),
+        client.getEvents(id),
+        client.openStream(id, 0),
+      ]) {
+        expect(await rejection(refused)).toMatchObject({
+          code: 'conversation_not_found',
+          status: 404,
+          retryable: false,
+        });
+      }
+    }
+    expect(await rejection(client.cancelTurn('c1', '..'))).toMatchObject({
+      code: 'turn_not_found',
+      status: 404,
+    });
+    expect(
+      await rejection(client.answerCard('c1', '..', answer)),
+    ).toMatchObject({ code: 'card_not_found', status: 404 });
+    expect(server.sent).toStrictEqual([]);
+
+    // Only a conversation id is ever `current`.
+    void client.cancelTurn(longest, 'current');
+    await settle();
+    expect(server.pending).toStrictEqual([
+      `/conversations/${longest}/turns/current/cancel`,
+    ]);
   });
 
   it('read an unknown turn status as running', async () => {

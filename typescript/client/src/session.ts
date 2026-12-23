@@ -722,6 +722,7 @@ class Session implements ConversationSession {
 
   private async run(signal: AbortSignal): Promise<void> {
     let failures = 0;
+    let wasReset = false;
     this.setState({ connection: 'connecting' }, true);
     while (!isAborted(signal)) {
       let delay: number;
@@ -769,15 +770,20 @@ class Session implements ConversationSession {
         const problem = asTackKitError(error);
         if (problem.code === 'cursor_ahead') {
           this.reset();
-          continue;
-        }
-        if (!problem.retryable) {
+          // A server that keeps refusing a cursor of its own log would
+          // otherwise be asked again without a pause (§8.7).
+          if (!wasReset) {
+            wasReset = true;
+            continue;
+          }
+          delay = this.backoff(failures);
+          failures += 1;
+        } else if (!problem.retryable) {
           // §8.7: an error body that calls the failure permanent overrides
           // the status, as it does for a turn (§7.4).
           this.fail(problem);
           return;
-        }
-        if (problem.status === 429) {
+        } else if (problem.status === 429) {
           // A Retry-After of 0 must not turn into a reconnect loop.
           delay = Math.max(
             problem.retryAfterMs ?? RATE_LIMIT_DELAY_MS,
@@ -924,8 +930,8 @@ class Session implements ConversationSession {
           return;
         }
         watch();
-        parser.feed(decoder.decode(value, { stream: true }));
-        if (frames.length === 0) continue;
+        const intact = parser.feed(decoder.decode(value, { stream: true }));
+        if (intact && frames.length === 0) continue;
         // Filling a gap can take longer than the idle limit, and the stream
         // is not read meanwhile, so the watch pauses; each page request has
         // its own limit.
@@ -933,6 +939,8 @@ class Session implements ConversationSession {
         for (const frame of frames.splice(0)) {
           await this.takeFrame(frame, either, onRecordFrame);
         }
+        // The frames before the broken one still count.
+        if (!intact) this.refuseFrame('A stream frame is too long.');
         watch();
       }
     } catch (error) {
@@ -947,6 +955,16 @@ class Session implements ConversationSession {
     }
   }
 
+  /**
+   * Gives up the stream over a protocol error (CONTRACT.md §8.3).
+   * Reconnecting from the cursor fetches the record the frame should have
+   * carried.
+   */
+  private refuseFrame(message: string): never {
+    this.report(clientError('invalid_event', message));
+    throw clientError('network', message);
+  }
+
   private async takeFrame(
     frame: SseFrame,
     signal: AbortSignal,
@@ -958,14 +976,7 @@ class Session implements ConversationSession {
     if (!isRecordFrame(frame)) return;
     const seq = frameSeq(frame);
     if (seq === undefined) {
-      // CONTRACT.md §8.3: a protocol error. Reconnecting from the cursor
-      // fetches the record this frame should have carried.
-      const error = clientError(
-        'invalid_event',
-        'A stream frame has no usable id.',
-      );
-      this.report(error);
-      throw clientError('network', error.message);
+      this.refuseFrame('A stream frame has no usable id.');
     }
     onRecordFrame();
     let event: unknown;

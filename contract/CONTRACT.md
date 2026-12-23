@@ -1752,6 +1752,10 @@ data: {"type":"RUN_STARTED","timestamp":1764000000000,"threadId":"c1","runId":"t
     and the reconnect asks for the record again. If the same frame comes back,
     the backoff spaces the attempts, so the reader never loops without a
     pause. An `id:` line that contains NUL is ignored (WHATWG).
+  - A frame with a line, or with data, longer than 262 144 characters is a
+    protocol error too, and the reader treats it like a frame without a usable
+    id. That is four times the largest record (§2.7), so only a fault on the
+    way produces one. The reader does not wait for the end of such a line.
   - A frame with a usable id whose `data` is not JSON is an invalid record
     (§2.6). The reader takes it through §8.6 like any other record: it is
     skipped, and the cursor advances to its id.
@@ -1832,7 +1836,7 @@ dropped as a duplicate, and it never moves the cursor.
 | Network error, server close, 40 s without bytes, `5xx`, `408`                              | Reconnect from the cursor after 1 s, 3 s, then every 10 s, each with ±20 % jitter. Reset to 1 s after a frame with a usable `seq` arrives (§8.3). A `Retry-After` on the response makes the wait at least that long (§7.9).                                                                |
 | `429`                                                                                      | Wait for `Retry-After` (or 10 s), but at least 1 s, then reconnect.                                                                                                                                                                                                                        |
 | `401`                                                                                      | Refresh the token and retry once; if it fails again, stop and report.                                                                                                                                                                                                                      |
-| `409 cursor_ahead`                                                                         | Reset as in §8.6.                                                                                                                                                                                                                                                                          |
+| `409 cursor_ahead`                                                                         | Reset as in §8.6, and reattach at once the first time. After every later reset, wait as for a network error.                                                                                                                                                                               |     |
 | Applied `tack-kit.conversation_archived`                                                   | Keep reading: the terminal event of its run follows it (§5.4 rule 13). When the stream ends or breaks, open no new stream. Read `GET …/events` from the cursor as a polling client does (§8.8), which **stops** once `EventsPage.archived` is true and it has caught up. **Not an error.** |
 | `Conversation.archived` (or `EventsPage.archived`) is true and the cursor equals `lastSeq` | Do not open a stream.                                                                                                                                                                                                                                                                      |
 | Any other `4xx`, an error body with `retryable: false`, or a contract mismatch             | Stop and report. Permanent.                                                                                                                                                                                                                                                                |

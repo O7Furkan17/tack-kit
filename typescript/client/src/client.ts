@@ -17,7 +17,7 @@ import {
   parseContractVersion,
 } from '@tack-kit/core';
 
-import { clientError } from './errors.js';
+import { TackKitError, clientError } from './errors.js';
 import {
   type ConversationSession,
   type SessionOptions,
@@ -65,7 +65,9 @@ export interface EventsQuery {
 /**
  * The routes of a tack-kit server (CONTRACT.md §7). Every request method
  * rejects with a `TackKitError`; an aborted request rejects with its abort
- * reason.
+ * reason. An id that no server mints (CONTRACT.md §2.3) is not sent: the
+ * method rejects with the `404` code the server would answer, such as
+ * `conversation_not_found`.
  */
 export interface ChatClient {
   /**
@@ -308,8 +310,26 @@ function isEventStream(contentType: string | null): boolean {
   );
 }
 
-function segment(id: string): string {
-  return encodeURIComponent(id);
+// CONTRACT.md §2.3. Every id that matches is a path segment as it stands.
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+// An id no server mints is refused here with the `404` the server owes it
+// (CONTRACT.md §7.0). Sent, an id such as `..` would name another route,
+// because URL parsing resolves dot segments even when they are escaped.
+function segment(
+  resource: 'conversation' | 'turn' | 'card',
+  id: string,
+): string {
+  // `/conversations/current` is a route of its own.
+  if (ID.test(id) && !(resource === 'conversation' && id === 'current')) {
+    return id;
+  }
+  throw new TackKitError({
+    code: `${resource}_not_found`,
+    message: `The ${resource} does not exist.`,
+    status: 404,
+    retryable: false,
+  });
 }
 
 /**
@@ -408,7 +428,7 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
       return conversationOf(
         await transport.json({
           method: 'GET',
-          path: `/conversations/${segment(id)}`,
+          path: `/conversations/${segment('conversation', id)}`,
           ...(signal === undefined ? {} : { signal }),
         }),
       );
@@ -417,7 +437,7 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
       return conversationOf(
         await transport.json({
           method: 'POST',
-          path: `/conversations/${segment(id)}/archive`,
+          path: `/conversations/${segment('conversation', id)}/archive`,
           body: {},
         }),
       );
@@ -426,7 +446,7 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
       return turnAcceptedOf(
         await transport.json({
           method: 'POST',
-          path: `/conversations/${segment(id)}/turns`,
+          path: `/conversations/${segment('conversation', id)}/turns`,
           body,
           ...(signal === undefined ? {} : { signal }),
         }),
@@ -436,7 +456,7 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
       return turnAcceptedOf(
         await transport.json({
           method: 'POST',
-          path: `/conversations/${segment(id)}/intents`,
+          path: `/conversations/${segment('conversation', id)}/intents`,
           body,
           ...(signal === undefined ? {} : { signal }),
         }),
@@ -446,7 +466,7 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
       return turnAcceptedOf(
         await transport.json({
           method: 'POST',
-          path: `/conversations/${segment(id)}/cards/${segment(cardId)}/answer`,
+          path: `/conversations/${segment('conversation', id)}/cards/${segment('card', cardId)}/answer`,
           body,
           ...(signal === undefined ? {} : { signal }),
         }),
@@ -456,7 +476,7 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
       return withKnownStatus(
         await transport.json({
           method: 'POST',
-          path: `/conversations/${segment(id)}/turns/${segment(turnId)}/cancel`,
+          path: `/conversations/${segment('conversation', id)}/turns/${segment('turn', turnId)}/cancel`,
           body: {},
         }),
         'cancel result',
@@ -466,7 +486,7 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
       return eventsPageOf(
         await transport.json({
           method: 'GET',
-          path: `/conversations/${segment(id)}/events`,
+          path: `/conversations/${segment('conversation', id)}/events`,
           query: {
             after: query.after,
             limit: pageLimit(query.limit, EVENTS_PAGE_MAX),
@@ -478,7 +498,7 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
     async openStream(id, after, signal) {
       const response = await transport.send({
         method: 'GET',
-        path: `/conversations/${segment(id)}/stream`,
+        path: `/conversations/${segment('conversation', id)}/stream`,
         // CONTRACT.md §8.4: always `after`, never `Last-Event-ID`.
         query: { after },
         accept: 'text/event-stream',

@@ -462,6 +462,68 @@ describe('reconnecting', () => {
     ]);
     expect(errors).toStrictEqual([]);
   });
+
+  it('waits with growing delays when cursor_ahead comes back after the reset', async () => {
+    const session = open();
+    session.start();
+    await settle();
+    const refuse = async (): Promise<void> => {
+      server
+        .take('GET', `${STREAM}?after=0`)
+        .respond(failure(409, 'cursor_ahead'));
+      await settle();
+    };
+    const reread = async (): Promise<void> => {
+      server
+        .take('GET', '/conversations/c1')
+        .respond(json(200, conversation()));
+      await settle();
+    };
+
+    await refuse();
+    // The first reset is free: the server was restored, and nothing is wrong.
+    await reread();
+    for (const delay of [1000, 3000, 10_000, 10_000]) {
+      await refuse();
+      expect(session.getState()).toMatchObject({
+        connection: 'connecting',
+        error: { code: 'cursor_ahead' },
+      });
+      await advance(delay - 1);
+      expect(server.pending).toStrictEqual([]);
+      await advance(1);
+      await reread();
+    }
+  });
+
+  it('waits after a second cursor_ahead even when records arrive in between', async () => {
+    const custom = (seq: number): LogRecord => ({
+      seq,
+      event: { type: 'CUSTOM', timestamp: 1, name: 'acme.note', value: seq },
+    });
+    const session = open();
+    session.start();
+    await settle();
+    // The stream shows a gap and the events page refuses to fill it.
+    const round = async (): Promise<void> => {
+      const stream = server.take('GET', `${STREAM}?after=0`).stream();
+      send(stream, [custom(1), custom(3)]);
+      await settle();
+      server
+        .take('GET', `${EVENTS}?after=1&limit=500`)
+        .respond(failure(409, 'cursor_ahead'));
+      await settle();
+    };
+
+    await round();
+    server.take('GET', '/conversations/c1').respond(json(200, conversation()));
+    await settle();
+    await round();
+    await advance(999);
+    expect(server.pending).toStrictEqual([]);
+    await advance(1);
+    expect(server.pending).toStrictEqual(['/conversations/c1']);
+  });
 });
 
 describe('records for the app', () => {
@@ -531,6 +593,26 @@ describe('broken frames', () => {
     expect(errors).toMatchObject([{ code: 'invalid_event', status: 0 }]);
     expect(session.getState().connection).toBe('connecting');
     expect(server.pending).toStrictEqual([`${STREAM}?after=2`]);
+  });
+
+  it('report a line that never ends and reconnect from the cursor', async () => {
+    const session = open();
+    session.start();
+    await settle();
+    const call = server.take('GET', `${STREAM}?after=0`);
+    const stream = call.stream();
+
+    // One write, so the record and the oversized line share a chunk.
+    stream.write(
+      `id: 1\ndata: ${JSON.stringify(records[0]?.event)}\n\ndata: ${'x'.repeat(300_000)}`,
+    );
+    await settle();
+
+    expect(errors).toMatchObject([{ code: 'invalid_event' }]);
+    expect(call.signal?.aborted).toBe(true);
+    expect(session.timeline.getSnapshot().cursor).toBe(1);
+    await advance(1000);
+    expect(server.pending).toStrictEqual([`${STREAM}?after=1`]);
   });
 
   it('report a frame without a usable id and reconnect from the cursor', async () => {

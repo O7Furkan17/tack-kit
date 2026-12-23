@@ -17,8 +17,13 @@ export interface SseParser {
   /**
    * Takes the next piece of the response text and reports every frame it
    * completes. A piece can end anywhere, even between a CR and its LF.
+   *
+   * @param chunk - The next piece of text.
+   * @returns False once a line, or the data of one frame, is longer than
+   *   262 144 characters. The parser then drops that frame and ignores the
+   *   rest of the response, so the caller should close it (CONTRACT.md §8.3).
    */
-  feed(chunk: string): void;
+  feed(chunk: string): boolean;
 }
 
 const CR = 13;
@@ -26,6 +31,8 @@ const LF = 10;
 const SPACE = 32;
 const BYTE_ORDER_MARK = 0xfeff;
 const NUL = String.fromCharCode(0);
+// Four times the largest record a server may write (CONTRACT.md §2.7).
+const FRAME_MAX_CHARS = 262_144;
 const SEQ = /^[1-9][0-9]{0,15}$/;
 
 /**
@@ -39,8 +46,11 @@ const SEQ = /^[1-9][0-9]{0,15}$/;
  * @returns A parser for one response.
  */
 export function createSseParser(onFrame: (frame: SseFrame) => void): SseParser {
-  let buffer = '';
-  let scanned = 0;
+  // The start of a line whose end has not arrived. Only new text is scanned:
+  // reading a character of a growing string copies all of it each time.
+  let rest = '';
+  let dataChars = 0;
+  let broken = false;
   let started = false;
   let skipLineFeed = false;
   let data: string[] = [];
@@ -56,8 +66,19 @@ export function createSseParser(onFrame: (frame: SseFrame) => void): SseParser {
       });
     }
     data = [];
+    dataChars = 0;
     id = undefined;
     event = undefined;
+  };
+
+  // Checked on whole and on unfinished lines alike, so the outcome does not
+  // depend on how the response was cut into pieces.
+  const isTooLong = (line: string): boolean => {
+    if (dataChars + line.length <= FRAME_MAX_CHARS) return false;
+    broken = true;
+    rest = '';
+    data = [];
+    return true;
   };
 
   const takeLine = (line: string): void => {
@@ -71,8 +92,11 @@ export function createSseParser(onFrame: (frame: SseFrame) => void): SseParser {
     const field = colon === -1 ? line : line.slice(0, colon);
     let value = colon === -1 ? '' : line.slice(colon + 1);
     if (value.charCodeAt(0) === SPACE) value = value.slice(1);
-    if (field === 'data') data.push(value);
-    else if (field === 'event') event = value;
+    if (field === 'data') {
+      data.push(value);
+      // The line feed that joins it to the next line counts too.
+      dataChars += value.length + 1;
+    } else if (field === 'event') event = value;
     // The rules ignore an id that contains NUL.
     else if (field === 'id' && !value.includes(NUL)) id = value;
   };
@@ -80,7 +104,8 @@ export function createSseParser(onFrame: (frame: SseFrame) => void): SseParser {
   return {
     feed(chunk) {
       let text = chunk;
-      if (text === '') return;
+      if (broken) return false;
+      if (text === '') return true;
       if (!started) {
         started = true;
         if (text.charCodeAt(0) === BYTE_ORDER_MARK) text = text.slice(1);
@@ -90,22 +115,22 @@ export function createSseParser(onFrame: (frame: SseFrame) => void): SseParser {
         skipLineFeed = false;
         if (text.charCodeAt(0) === LF) text = text.slice(1);
       }
-      buffer += text;
       let lineStart = 0;
-      for (let index = scanned; index < buffer.length; index += 1) {
-        const code = buffer.charCodeAt(index);
+      for (let index = 0; index < text.length; index += 1) {
+        const code = text.charCodeAt(index);
         if (code !== CR && code !== LF) continue;
-        const line = buffer.slice(lineStart, index);
+        const line = rest + text.slice(lineStart, index);
+        rest = '';
         if (code === CR) {
-          if (index + 1 === buffer.length) skipLineFeed = true;
-          else if (buffer.charCodeAt(index + 1) === LF) index += 1;
+          if (index + 1 === text.length) skipLineFeed = true;
+          else if (text.charCodeAt(index + 1) === LF) index += 1;
         }
         lineStart = index + 1;
+        if (isTooLong(line)) return false;
         takeLine(line);
       }
-      buffer = buffer.slice(lineStart);
-      // The rest holds no line end, so the next call need not look at it again.
-      scanned = buffer.length;
+      rest += text.slice(lineStart);
+      return !isTooLong(rest);
     },
   };
 }

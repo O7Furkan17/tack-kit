@@ -10,7 +10,8 @@ export interface TackKitErrorInit {
    * The HTTP status of the response, or 0 when no response arrived or its
    * body could not be read. A `network` error for an error response without
    * an error body keeps that response's status (CONTRACT.md §9.4). A failing
-   * token provider reports `unauthorized` with 401.
+   * token provider reports `unauthorized` with 401, and an id no server
+   * mints a `404` code; neither is sent.
    */
   readonly status: number;
   /** Whether doing the same thing again can succeed. */
@@ -33,7 +34,8 @@ export class TackKitError extends Error {
    * The HTTP status of the response, or 0 when no response arrived or its
    * body could not be read. A `network` error for an error response without
    * an error body keeps that response's status (CONTRACT.md §9.4). A failing
-   * token provider reports `unauthorized` with 401.
+   * token provider reports `unauthorized` with 401, and an id no server
+   * mints a `404` code; neither is sent.
    */
   readonly status: number;
   /** Whether doing the same thing again can succeed. */

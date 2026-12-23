@@ -1,2 +1,7 @@
 packages:
   - typescript/*
+
+overrides:
+  # eslint-plugin-tsdoc still asks for minimatch 10, which has no patched
+  # release. Remove this once `pnpm why minimatch` shows no version 10 without it.
+  'minimatch@10': ^11.0.10

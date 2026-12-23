@@ -130,6 +130,13 @@ class Settings:
             when its worker died.
         server_runs_max: Most server-initiated runs that may wait in one
             conversation (§5.1 rule 8).
+        delta_merge_ms: How long a handler's text may wait to be written
+            together with the text after it, in milliseconds. A write after
+            a quiet window is written at once, and held text reaching
+            8 KiB is written without waiting. 0 writes every chunk as it
+            comes.
+        history_max_messages: Most messages of the conversation a handler
+            is given; the latest are kept.
         cors: The cross-origin allowlist, or `None` to serve no CORS headers.
 
     Raises:
@@ -155,6 +162,10 @@ class Settings:
     streams_max_per_caller: _PerCaller = None
     lease_ttl_ms: int = Field(default=30_000, ge=1, kw_only=True)
     server_runs_max: int = Field(default=20, ge=1, kw_only=True)
+    delta_merge_ms: int = Field(default=50, ge=0, le=MAX_SAFE_INTEGER, kw_only=True)
+    history_max_messages: int = Field(
+        default=200, ge=1, le=MAX_SAFE_INTEGER, kw_only=True
+    )
     cors: Cors | None = None
 
     def __post_init__(self) -> None:

@@ -303,3 +303,16 @@ def test_the_bound_on_waiting_server_runs_is_a_positive_integer() -> None:
     for value in (0, True, 1.5):
         with pytest.raises(ValidationError, match="server_runs_max"):
             _settings(server_runs_max=value)
+
+
+@pytest.mark.parametrize(
+    ("name", "lowest"), [("delta_merge_ms", 0), ("history_max_messages", 1)]
+)
+def test_a_handler_setting_takes_its_lowest_value_and_refuses_one_below(
+    name: str, lowest: int
+) -> None:
+    assert getattr(_settings(**{name: lowest}), name) == lowest
+    assert getattr(_settings(**{name: MAX_SAFE_INTEGER}), name) == MAX_SAFE_INTEGER
+    for bad in (lowest - 1, MAX_SAFE_INTEGER + 1):
+        with pytest.raises(ValidationError, match=name):
+            _settings(**{name: bad})

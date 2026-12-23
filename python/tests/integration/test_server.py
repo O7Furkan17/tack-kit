@@ -4,6 +4,7 @@ and shutdown, mounting, body limits, CORS and list cursors."""
 import asyncio
 import json
 import logging
+import signal
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -413,6 +414,91 @@ def test_leaving_running_closes_open_streams() -> None:
             assert stream.status == 200
         await asyncio.wait_for(task, 5)
         assert stream.closed
+
+    asyncio.run(scenario())
+
+
+class Host:
+    """A server that installs its exit handler on SIGTERM, as uvicorn does."""
+
+    def __init__(self) -> None:
+        self.should_exit = False
+
+    def handle_exit(self, sig: int, frame: object) -> None:
+        del sig, frame
+        self.should_exit = True
+
+
+def test_streams_close_when_the_host_server_starts_to_exit() -> None:
+    async def scenario() -> None:
+        app, _ = server()
+        client = Client(app)
+        stream = Stream()
+        host = Host()
+        previous = signal.signal(signal.SIGTERM, host.handle_exit)
+        try:
+            async with app.running():
+                conv = await conversation(client)
+                scope = client._scope("GET", f"/conversations/{conv}/stream", AUTH)  # pyright: ignore[reportPrivateUsage]
+                task = asyncio.create_task(app(scope, stream.receive, stream.send))
+                await settle()
+                assert stream.status == 200
+                host.should_exit = True
+                await asyncio.wait_for(task, 2)
+                assert stream.closed
+                status, _, _ = await client.call("GET", "/health", V)
+                assert status == 503
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+    asyncio.run(scenario())
+
+
+def test_drain_closes_open_streams_and_refuses_new_requests() -> None:
+    async def scenario() -> None:
+        app, _ = server()
+        client = Client(app)
+        async with app.running():
+            conv = await conversation(client)
+            async with client.stream(f"/conversations/{conv}/stream") as stream:
+                app.drain()
+                assert stream.task is not None
+                await asyncio.wait_for(stream.task, 1)
+                assert stream.closed
+            status, _, _ = await client.call("GET", "/health", V)
+            assert status == 503
+
+    asyncio.run(scenario())
+
+
+class StalledStream(Stream):
+    """A reader that takes the head and then never reads again."""
+
+    async def send(self, message: dict[str, Any]) -> None:
+        self.messages.append(message)
+        if message["type"] == "http.response.body":
+            await asyncio.Event().wait()
+
+
+def test_a_reader_that_stops_reading_loses_its_stream_at_the_lifetime() -> None:
+    async def scenario() -> None:
+        app, _ = server(
+            settings=Settings(
+                delta_merge_ms=0, stream_max_seconds=1, streams_max_per_caller=1
+            )
+        )
+        client = Client(app)
+        stalled = StalledStream()
+        async with app.running():
+            conv = await conversation(client)
+            await turn(client, conv, "k1")
+            scope = client._scope("GET", f"/conversations/{conv}/stream", AUTH)  # pyright: ignore[reportPrivateUsage]
+            task = asyncio.create_task(app(scope, stalled.receive, stalled.send))
+            await settle()
+            assert stalled.status == 200
+            await asyncio.wait_for(task, 3)
+            async with client.stream(f"/conversations/{conv}/stream") as fresh:
+                assert fresh.status == 200
 
     asyncio.run(scenario())
 

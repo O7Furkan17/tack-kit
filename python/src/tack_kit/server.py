@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import re
+import signal
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -105,6 +106,7 @@ _MAX_SAFE: Final = 2**53 - 1
 _ALLOW_HEADERS: Final = "Authorization, Content-Type, Last-Event-ID, Tack-Kit-Contract"
 _EXPOSE_HEADERS: Final = "Tack-Kit-Contract, Retry-After"
 _CORS_MAX_AGE: Final = "600"
+_HOST_POLL_SECONDS: Final = 0.25
 _KEEPALIVE_MS: Final = 15_000
 _ID_ERRORS: Final = {
     "{id}": "conversation_not_found",
@@ -316,7 +318,9 @@ class ChatServer:
     async def running(self) -> AsyncGenerator[None]:
         """Serve requests and run handlers while the block runs.
 
-        On exit, open streams close and handlers are cancelled.
+        On exit, open streams close and handlers are cancelled. Under uvicorn,
+        a shutdown signal also drains the server (see `drain`), so open
+        streams do not hold the shutdown.
         """
         off = [
             key for name, key in _PER_CALLER if getattr(self._settings, name) is None
@@ -329,12 +333,34 @@ class ChatServer:
             )
         async with self._service.running():
             self._ready = True
+            watcher = asyncio.create_task(self._watch_host())
             try:
                 yield
             finally:
-                self._ready = False
-                for stop in list(self._live):
-                    stop()
+                watcher.cancel()
+                self.drain()
+
+    def drain(self) -> None:
+        """Stop serving: new requests answer `503 unavailable`, open streams close.
+
+        Clients then reconnect to another instance. Call it when the host
+        server begins a graceful shutdown; under uvicorn `running` calls it on
+        the shutdown signal.
+        """
+        self._ready = False
+        for stop in list(self._live):
+            stop()
+
+    async def _watch_host(self) -> None:
+        # uvicorn waits for open responses before its lifespan shutdown, so a
+        # stream would hold it forever; its SIGTERM handler is a bound method
+        # of the server, whose `should_exit` tells the shutdown has begun.
+        while True:
+            host = getattr(signal.getsignal(signal.SIGTERM), "__self__", None)
+            if getattr(host, "should_exit", False) is True:
+                self.drain()
+                return
+            await asyncio.sleep(_HOST_POLL_SECONDS)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """The ASGI entry point."""
@@ -887,6 +913,14 @@ class ChatServer:
         if expiry is not None:
             close_at = min(close_at, expiry)
         written = now
+
+        async def write(body: bytes) -> None:
+            # A reader that stops reading blocks `send`; it still loses the
+            # stream, and its slot, at the lifetime.
+            left = max(close_at - self._clock.now_ms(), 0) / 1000
+            message = {"type": "http.response.body", "body": body, "more_body": True}
+            await asyncio.wait_for(send(message), left)
+
         try:
             while True:
                 seen = self._notifier.generation(conversation_id)
@@ -897,13 +931,7 @@ class ChatServer:
                     break
                 if page.records:
                     frames = b"".join(record_frame(r.seq, r.data) for r in page.records)
-                    await send(
-                        {
-                            "type": "http.response.body",
-                            "body": frames,
-                            "more_body": True,
-                        }
-                    )
+                    await write(frames)
                     cursor = page.records[-1].seq
                     written = self._clock.now_ms()
                 if page.archived and cursor >= page.last_seq:
@@ -915,13 +943,7 @@ class ChatServer:
                     break
                 keepalive_at = written + _KEEPALIVE_MS
                 if now >= keepalive_at:
-                    await send(
-                        {
-                            "type": "http.response.body",
-                            "body": KEEPALIVE,
-                            "more_body": True,
-                        }
-                    )
+                    await write(KEEPALIVE)
                     written = now
                     continue
                 await self._notifier.wait(
@@ -931,6 +953,8 @@ class ChatServer:
             if not stopped:
                 raise
             task.uncancel()
+        except TimeoutError:
+            gone = True
         finally:
             listener.cancel()
             self._live.discard(stop)

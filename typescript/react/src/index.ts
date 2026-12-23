@@ -4,4 +4,14 @@
  * @packageDocumentation
  */
 
-export {};
+export {
+  Chat,
+  type ChatLabels,
+  type ChatProps,
+  defaultChatLabels,
+} from './chat.js';
+export {
+  type SessionView,
+  useConversationSession,
+  useSessionView,
+} from './hooks.js';

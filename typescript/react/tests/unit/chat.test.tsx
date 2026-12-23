@@ -1,0 +1,340 @@
+import type {
+  ChatClient,
+  ConversationSession,
+  SessionState,
+} from '@tack-kit/client';
+import type { Timeline, TimelineItem } from '@tack-kit/core';
+import { StrictMode, act } from 'react';
+import { type Root, createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { Chat, useConversationSession } from '../../src/index.js';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const IDLE: SessionState = {
+  connection: 'open',
+  archived: false,
+  sentTurns: [],
+  answeringCards: [],
+};
+
+function timeline(
+  items: readonly TimelineItem[],
+  turns: Record<string, Timeline['turns'][string]> = {},
+  openRunId?: string,
+): Timeline {
+  return {
+    items,
+    keys: items.map((_, index) => String(index)),
+    turns,
+    clientTurns: {},
+    archived: false,
+    cursor: items.length,
+    ...(openRunId === undefined ? {} : { openRunId }),
+  };
+}
+
+class FakeSession {
+  readonly conversationId = 'c1';
+  current = timeline([]);
+  state = IDLE;
+  closed = false;
+  private readonly listeners = new Set<() => void>();
+  readonly sendText = vi.fn(() => Promise.resolve({}));
+  readonly cancelTurn = vi.fn(() => Promise.resolve({}));
+  readonly sendNow = vi.fn(() => Promise.resolve({}));
+  readonly retryTurn = vi.fn(() => Promise.resolve({}));
+  readonly start = vi.fn();
+  readonly timeline = {
+    getSnapshot: (): Timeline => this.current,
+    subscribe: (listener: () => void): (() => void) => {
+      this.listeners.add(listener);
+      return () => this.listeners.delete(listener);
+    },
+  };
+  getState(): SessionState {
+    return this.state;
+  }
+  subscribe(listener: () => void): () => void {
+    return this.timeline.subscribe(listener);
+  }
+  canRetry(): boolean {
+    return true;
+  }
+  close(): void {
+    this.closed = true;
+  }
+  show(next: Timeline): void {
+    this.current = next;
+    for (const listener of this.listeners) listener();
+  }
+}
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+afterEach(() => {
+  act(() => {
+    root.unmount();
+  });
+  container.remove();
+});
+
+function render(session: FakeSession): void {
+  act(() => {
+    root.render(<Chat session={session as unknown as ConversationSession} />);
+  });
+}
+
+function box(): HTMLTextAreaElement {
+  const found = container.querySelector('textarea');
+  if (found === null) throw new Error('no message box');
+  return found;
+}
+
+function button(name: string): HTMLButtonElement | undefined {
+  return [...container.querySelectorAll('button')].find(
+    (element) => element.textContent === name,
+  );
+}
+
+function type(text: string): void {
+  // React tracks the value it last set, so set it through the prototype.
+  const descriptor = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    'value',
+  );
+  act(() => {
+    descriptor?.set?.call(box(), text);
+    box().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+function press(key: string, init: KeyboardEventInit = {}): void {
+  act(() => {
+    box().dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, ...init }),
+    );
+  });
+}
+
+const RUNNING = timeline(
+  [
+    {
+      kind: 'message',
+      id: 'm1',
+      role: 'user',
+      text: 'Hi',
+      state: 'done',
+      turnId: 't1',
+    },
+    {
+      kind: 'message',
+      id: 'm2',
+      role: 'assistant',
+      text: 'Hel',
+      state: 'streaming',
+      turnId: 't1',
+    },
+  ],
+  { t1: 'running' },
+  't1',
+);
+
+describe('Chat', () => {
+  it('sends on Enter, clears the box and keeps Shift+Enter for a new line', () => {
+    const session = new FakeSession();
+    render(session);
+
+    type('Hello');
+    press('Enter', { shiftKey: true });
+    expect(session.sendText).not.toHaveBeenCalled();
+
+    press('Enter');
+    expect(session.sendText).toHaveBeenCalledWith('Hello');
+    expect(box().value).toBe('');
+  });
+
+  it('does not send blank text', () => {
+    const session = new FakeSession();
+    render(session);
+
+    type('   ');
+    press('Enter');
+
+    expect(session.sendText).not.toHaveBeenCalled();
+  });
+
+  it('stops the running turn with the Stop button and with Escape', () => {
+    const session = new FakeSession();
+    session.current = RUNNING;
+    render(session);
+
+    act(() => {
+      button('Stop')?.click();
+    });
+    press('Escape');
+
+    expect(session.cancelTurn.mock.calls).toStrictEqual([['t1'], ['t1']]);
+  });
+
+  it('shows Stop only while a turn runs', () => {
+    const session = new FakeSession();
+    session.current = RUNNING;
+    render(session);
+    expect(button('Stop')).toBeDefined();
+
+    act(() => {
+      session.show(timeline(RUNNING.items, { t1: 'succeeded' }));
+    });
+
+    expect(button('Stop')).toBeUndefined();
+  });
+
+  it('offers send now on the last queued text turn before an intent', () => {
+    const session = new FakeSession();
+    session.current = timeline(
+      [
+        ...RUNNING.items,
+        { kind: 'pending', turnId: 't2', source: 'text', text: 'One' },
+        { kind: 'pending', turnId: 't3', source: 'text', text: 'Two' },
+        { kind: 'pending', turnId: 't4', source: 'intent', intent: 'go' },
+        { kind: 'pending', turnId: 't5', source: 'text', text: 'Three' },
+      ],
+      { t1: 'running', t2: 'queued', t3: 'queued', t4: 'queued', t5: 'queued' },
+      't1',
+    );
+    render(session);
+
+    const offers = [...container.querySelectorAll('li')].map(
+      (row) => row.querySelector('button')?.textContent,
+    );
+    act(() => {
+      button('Send now')?.click();
+    });
+
+    expect(offers).toStrictEqual(['Remove', 'Send now', 'Remove', 'Remove']);
+    expect(session.sendNow).toHaveBeenCalledWith('t3');
+  });
+
+  it('removes a queued turn by cancelling it', () => {
+    const session = new FakeSession();
+    session.current = timeline(
+      [{ kind: 'pending', turnId: 't2', source: 'text', text: 'One' }],
+      { t2: 'queued' },
+    );
+    render(session);
+
+    act(() => {
+      button('Remove')?.click();
+    });
+
+    expect(session.cancelTurn).toHaveBeenCalledWith('t2');
+  });
+
+  it('keeps the transcript quiet and announces once how an answer ended', () => {
+    const session = new FakeSession();
+    session.current = RUNNING;
+    render(session);
+    const log = container.querySelector('[role="log"]');
+    const status = container.querySelector('[role="status"]');
+    expect(log?.getAttribute('aria-live')).toBe('off');
+    expect(status?.textContent).toBe('');
+
+    act(() => {
+      session.show(timeline(RUNNING.items, { t1: 'cancelled' }));
+    });
+
+    expect(status?.textContent).toBe('Answer stopped.');
+  });
+
+  it('offers to retry a failed turn the session can resend', () => {
+    const session = new FakeSession();
+    session.current = timeline(
+      [
+        {
+          kind: 'error',
+          turnId: 't1',
+          code: 'model_unavailable',
+          message: 'The model server is unavailable. Try again.',
+          retryable: true,
+        },
+      ],
+      { t1: 'failed' },
+    );
+    render(session);
+
+    act(() => {
+      button('Try again')?.click();
+    });
+
+    expect(session.retryTurn).toHaveBeenCalledWith('t1');
+  });
+
+  it('shows the text of a turn the log does not show yet', () => {
+    const session = new FakeSession();
+    session.state = {
+      ...IDLE,
+      sentTurns: [
+        {
+          clientTurnId: 'k1',
+          source: 'text',
+          text: 'Queued hi',
+          status: 'sending',
+        },
+      ],
+    };
+    render(session);
+
+    expect(container.querySelector('[role="log"]')?.textContent).toContain(
+      'Queued hi',
+    );
+  });
+});
+
+describe('useConversationSession', () => {
+  it('leaves exactly one started session open under StrictMode', () => {
+    const sessions: FakeSession[] = [];
+    const client = {
+      createSession: () => {
+        const session = new FakeSession();
+        sessions.push(session);
+        return session;
+      },
+    } as unknown as ChatClient;
+    let seen: ConversationSession | undefined;
+    function Probe(): null {
+      seen = useConversationSession(client, 'c1');
+      return null;
+    }
+
+    act(() => {
+      root.render(
+        <StrictMode>
+          <Probe />
+        </StrictMode>,
+      );
+    });
+
+    const open = sessions.filter((session) => !session.closed);
+    expect(open).toHaveLength(1);
+    expect(open[0]?.start).toHaveBeenCalledOnce();
+    expect(seen).toBe(open[0]);
+
+    act(() => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    expect(sessions.every((session) => session.closed)).toBe(true);
+  });
+});

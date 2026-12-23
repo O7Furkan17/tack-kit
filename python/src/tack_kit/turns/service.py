@@ -8,7 +8,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from tack_kit.clock import Clock
 from tack_kit.contract import TextSource
@@ -29,13 +29,16 @@ from tack_kit.log.kernel import (
     Plan,
     Recover,
     Renew,
+    SendNow,
+    Steer,
+    Steered,
     SteeredTurn,
     View,
     step,
 )
 from tack_kit.settings import Settings
 from tack_kit.store import ConversationNotFoundError, Need, Store
-from tack_kit.turns.emitter import RunEmitterImpl
+from tack_kit.turns.emitter import RunEmitterImpl, SendNowSignal
 from tack_kit.turns.handler import JoinedTurn, TurnError, TurnHandler, TurnInput
 from tack_kit.turns.history import build_history
 
@@ -48,6 +51,7 @@ _SWEEP_BATCH = 100
 class _Running:
     turn_id: str
     task: asyncio.Task[None]
+    sent_now: SendNowSignal = field(default_factory=SendNowSignal)
 
 
 class TurnService:
@@ -61,6 +65,7 @@ class TurnService:
         clock: Clock,
         settings: Settings,
         ids: Callable[[], str] | None = None,
+        sweep: bool = True,
     ) -> None:
         self._store = store
         self._handler = handler
@@ -71,6 +76,7 @@ class TurnService:
         self._chains: dict[str, set[asyncio.Task[None]]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._open = False
+        self._sweep = sweep
 
     @property
     def handlers_running(self) -> int:
@@ -79,13 +85,15 @@ class TurnService:
 
     @asynccontextmanager
     async def running(self) -> AsyncGenerator[None]:
-        """Run handlers and the recovery sweep while the block runs.
+        """Run handlers, and the recovery sweep unless it is off, while the block runs.
 
-        On exit every handler is cancelled and writes nothing more; its
-        lease then lapses and a later sweep ends its run with `turn_lost`.
+        On exit every handler is cancelled and writes nothing more; its lease
+        then lapses and recovery ends its run.
         """
         self._open = True
-        sweeper = asyncio.create_task(self._sweep_forever())
+        sweeper = asyncio.create_task(
+            self._sweep_forever() if self._sweep else asyncio.Event().wait()
+        )
         try:
             yield
         finally:
@@ -119,7 +127,17 @@ class TurnService:
             self._stop(conversation_id, plan.stop)
         if plan.dispatch is not None:
             self._dispatch(conversation_id, plan.dispatch, plan.joined)
+        if plan.urge is not None:
+            running = self._running.get(conversation_id)
+            if running is not None and running.turn_id == plan.urge:
+                running.sent_now.set()
         return plan
+
+    async def send_now(self, conversation_id: str, turn_id: str) -> Plan:
+        """Send a queued text turn and those before it now (§7.5)."""
+        running = self._running.get(conversation_id)
+        steers = running is not None and running.sent_now.steers
+        return await self.command(conversation_id, SendNow(turn_id, steers=steers))
 
     async def submit_text(
         self,
@@ -139,7 +157,7 @@ class TurnService:
         cmd = Accept(
             caller_id,
             info,
-            meaning_hash=text_meaning(text),
+            meaning_hash=text_meaning(text, max_seconds),
             text=text,
             page_context=page_context,
             requested_seconds=max_seconds,
@@ -249,7 +267,20 @@ class TurnService:
             assert isinstance(plan.result, Emitted)
             return plan.result.ids
 
-        emitter = RunEmitterImpl(send, self._clock, self._settings.delta_merge_ms, fail)
+        async def take() -> tuple[JoinedTurn, ...]:
+            plan = await self.command(conversation_id, Steer(turn_id))
+            if isinstance(plan.result, Fenced):
+                raise asyncio.CancelledError
+            assert isinstance(plan.result, Steered)
+            return tuple(
+                JoinedTurn(t.turn_id, t.text, t.page_context) for t in plan.result.turns
+            )
+
+        running = self._running.get(conversation_id)
+        signal = running.sent_now if running is not None else SendNowSignal()
+        emitter = RunEmitterImpl(
+            send, self._clock, self._settings.delta_merge_ms, fail, take, signal
+        )
         history = await build_history(
             self._store, conversation_id, self._settings.history_max_messages
         )

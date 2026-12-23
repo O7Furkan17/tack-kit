@@ -1,4 +1,4 @@
-"""Checks every HTTP fixture on its own, until a server replays them."""
+"""Checks every HTTP fixture on its own; test_http_server.py replays them."""
 
 import base64
 import json

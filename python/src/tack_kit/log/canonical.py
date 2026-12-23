@@ -33,18 +33,29 @@ def _digest(fields: list[JsonValue]) -> str:
     return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
-def text_meaning(text: str) -> str:
-    """The meaning hash of a typed turn."""
-    return _digest([text])
+def _with_seconds(fields: list[JsonValue], max_seconds: int | None) -> str:
+    # An absent duration differs from every number (§7.4), so it is left out
+    # of the hashed list.
+    return _digest(fields if max_seconds is None else [*fields, max_seconds])
 
 
-def intent_meaning(intent: str, args: Mapping[str, JsonValue] | None) -> str:
+def text_meaning(text: str, max_seconds: int | None = None) -> str:
+    """The meaning hash of a typed turn; `max_seconds` as the request named it."""
+    return _with_seconds([text], max_seconds)
+
+
+def intent_meaning(
+    intent: str, args: Mapping[str, JsonValue] | None, max_seconds: int | None = None
+) -> str:
     """The meaning hash of an intent turn. An absent `args` counts as `{}`."""
-    return _digest([intent, dict(args or {})])
+    return _with_seconds([intent, dict(args or {})], max_seconds)
 
 
 def answer_meaning(
-    card_id: str, action: str, args: Mapping[str, JsonValue] | None
+    card_id: str,
+    action: str,
+    args: Mapping[str, JsonValue] | None,
+    max_seconds: int | None = None,
 ) -> str:
     """The meaning hash of a card answer. An absent `args` counts as `{}`."""
-    return _digest([card_id, action, dict(args or {})])
+    return _with_seconds([card_id, action, dict(args or {})], max_seconds)

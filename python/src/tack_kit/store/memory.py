@@ -1,16 +1,20 @@
 """A store that keeps everything in this process's memory."""
 
-from collections.abc import Callable, Sequence
+from collections import deque
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 
 from tack_kit.clock import Clock, SystemClock
+from tack_kit.contract import EventRecord
 from tack_kit.contract.wire import JsonObject
 from tack_kit.ids import Uuid7Ids
 from tack_kit.log.kernel import Plan, StoredRecord, View
 from tack_kit.log.state import CardRow, ConversationState, TurnRow
 from tack_kit.store.base import (
+    CREATE_WINDOW_MS,
     ConversationNotFoundError,
     ConversationRow,
+    CreateLimitedError,
     LogPage,
     Need,
     Step,
@@ -20,6 +24,7 @@ from tack_kit.store.base import (
     view_keys,
 )
 from tack_kit.store.notify import Notifier
+from tack_kit.store.rebuild import rebuild
 
 
 class _Log:
@@ -55,6 +60,8 @@ class MemoryStore:
         self._logs: dict[str, _Log] = {}
         # Running and queued user turns by caller, as (conversation, turn).
         self._active: dict[str, set[tuple[str, str]]] = {}
+        # The createdAt of each caller's conversations in the create window.
+        self._created: dict[str, deque[int]] = {}
 
     @property
     def clock(self) -> Clock:
@@ -62,15 +69,32 @@ class MemoryStore:
         return self._clock
 
     async def create_conversation(
-        self, caller_id: str, scope: str, context: JsonObject | None
+        self,
+        caller_id: str,
+        scope: str,
+        context: JsonObject | None,
+        *,
+        per_minute: int | None = None,
     ) -> ConversationRow:
         """Create a conversation with an empty log."""
-        return self._create(caller_id, scope, context)
+        return self._create(caller_id, scope, context, per_minute)
 
     def _create(
-        self, caller_id: str, scope: str, context: JsonObject | None
+        self,
+        caller_id: str,
+        scope: str,
+        context: JsonObject | None,
+        per_minute: int | None,
     ) -> ConversationRow:
         now = self._clock.now_ms()
+        created = self._created.setdefault(caller_id, deque())
+        while created and created[0] <= now - CREATE_WINDOW_MS:
+            created.popleft()
+        if per_minute is not None and len(created) >= per_minute:
+            # The create succeeds once all but per_minute - 1 have left the window.
+            oldest = created[len(created) - per_minute]
+            raise CreateLimitedError(oldest + CREATE_WINDOW_MS - now)
+        created.append(now)
         row = ConversationRow(
             id=self._ids(),
             caller_id=caller_id,
@@ -85,15 +109,87 @@ class MemoryStore:
         self._logs[row.id] = _Log()
         return row
 
+    async def restore(
+        self,
+        conversation_id: str,
+        *,
+        caller_id: str,
+        scope: str,
+        context: JsonObject | None,
+        created_at: int,
+        records: Sequence[EventRecord],
+        append_starts: Collection[int] = (),
+    ) -> ConversationRow:
+        """Add a conversation with an existing log, such as one exported before.
+
+        The turns and cards are rebuilt from the log. An open run has no worker,
+        so its lease counts as expired: the sweep or the next request that
+        touches the conversation ends it.
+
+        Args:
+            conversation_id: Its id; it must not exist yet.
+            caller_id: Its owner.
+            scope: Its scope.
+            context: Its context.
+            created_at: Its `createdAt`.
+            records: Its log, in `seq` order from 1.
+            append_starts: The `seq` of each append that starts in the same
+                millisecond as the one before it; without them, such appends
+                are read as one and may break a rule.
+
+        Returns:
+            The conversation.
+
+        Raises:
+            ValueError: The id is taken.
+            LogViolationError: The log breaks a rule of the contract.
+        """
+        if conversation_id in self._rows:
+            msg = f"conversation {conversation_id} exists"
+            raise ValueError(msg)
+        rebuilt = rebuild(
+            records,
+            caller_id=caller_id,
+            created_at=created_at,
+            append_starts=append_starts,
+        )
+        row = ConversationRow(
+            id=conversation_id,
+            caller_id=caller_id,
+            scope=scope,
+            context=context,
+            title=None,
+            created_at=created_at,
+            last_active_at=rebuilt.last_active_at,
+            state=rebuilt.state,
+            open_run_seq=rebuilt.open_run_seq,
+        )
+        log = _Log()
+        log.records = list(rebuilt.records)
+        log.cards = dict(rebuilt.cards)
+        self._rows[row.id] = row
+        self._logs[row.id] = log
+        for turn in rebuilt.turns.values():
+            log.turns[turn.turn_id] = turn
+            if turn.info.source != "server":
+                log.client_turns[turn.info.client_turn_id] = turn.turn_id
+            self._track(row.id, turn)
+        return row
+
     async def get_or_create_current(
-        self, caller_id: str, scope: str, context: JsonObject | None
+        self,
+        caller_id: str,
+        scope: str,
+        context: JsonObject | None,
+        *,
+        per_minute: int | None = None,
     ) -> tuple[ConversationRow, bool]:
         """Return the caller's current conversation in a scope, or create one."""
         # No await before the create, so racing calls share one conversation.
         current = self._current(caller_id, scope)
         if current is not None:
             return current, False
-        return self._create(caller_id, scope, context), True
+        return self._create(caller_id, scope, context, per_minute), True
 
     async def find_current(self, caller_id: str, scope: str) -> ConversationRow | None:
         """The caller's current conversation in a scope."""

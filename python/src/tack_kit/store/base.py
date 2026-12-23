@@ -7,7 +7,7 @@ pure step and commits the plan whole. Every rule lives in the kernel.
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Final, Protocol
 
 from tack_kit.clock import Clock
 from tack_kit.contract import CardSource
@@ -31,6 +31,23 @@ from tack_kit.log.state import CardRow, ConversationState, TurnRow
 
 class ConversationNotFoundError(LookupError):
     """The conversation does not exist, or no longer does."""
+
+
+CREATE_WINDOW_MS: Final = 60_000
+"""The window of `conversationsCreatePerMinute` (CONTRACT.md §2.7)."""
+
+
+class CreateLimitedError(Exception):
+    """The caller created its limit of conversations in the last minute.
+
+    Attributes:
+        retry_after_ms: How long until a create would succeed.
+    """
+
+    def __init__(self, retry_after_ms: int) -> None:
+        """Create the error with the wait until a create would succeed."""
+        super().__init__(f"retry after {retry_after_ms} ms")
+        self.retry_after_ms = retry_after_ms
 
 
 @dataclass(frozen=True)
@@ -161,18 +178,36 @@ class Store(Protocol):
         ...
 
     async def create_conversation(
-        self, caller_id: str, scope: str, context: JsonObject | None
+        self,
+        caller_id: str,
+        scope: str,
+        context: JsonObject | None,
+        *,
+        per_minute: int | None = None,
     ) -> ConversationRow:
-        """Create a conversation with an empty log."""
+        """Create a conversation with an empty log.
+
+        Raises:
+            CreateLimitedError: The caller created `per_minute` conversations in
+                the last `CREATE_WINDOW_MS`, across scopes (§2.7).
+        """
         ...
 
     async def get_or_create_current(
-        self, caller_id: str, scope: str, context: JsonObject | None
+        self,
+        caller_id: str,
+        scope: str,
+        context: JsonObject | None,
+        *,
+        per_minute: int | None = None,
     ) -> tuple[ConversationRow, bool]:
         """Return the caller's current conversation in a scope, or create one.
 
         Concurrent calls share one conversation (§7.2). The flag tells whether this
         call created it; `context` is used only then.
+
+        Raises:
+            CreateLimitedError: As `create_conversation`, only when it would create.
         """
         ...
 

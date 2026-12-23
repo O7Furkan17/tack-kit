@@ -21,7 +21,7 @@ from tack_kit.log.kernel import (
 )
 from tack_kit.log.sanitize import sanitize, split_text
 from tack_kit.log.serialize import event_json, record_json
-from tack_kit.turns.handler import MessageWriter
+from tack_kit.turns.handler import JoinedTurn, MessageWriter
 
 MERGE_FLUSH_BYTES: Final = 8_192
 
@@ -122,8 +122,12 @@ class RunEmitterImpl:
         clock: Clock,
         window_ms: int,
         fail: Callable[[BaseException], None],
+        steer: Callable[[], Awaitable[tuple[JoinedTurn, ...]]],
+        sent_now: "SendNowSignal",
     ) -> None:
         self._send = send
+        self._steer = steer
+        self._sent_now = sent_now
         self.clock = clock
         self.window_ms = window_ms
         self.fail = fail
@@ -135,6 +139,17 @@ class RunEmitterImpl:
         # A timer write and a handler write must not interleave.
         async with self._lock:
             return await self._send(ops)
+
+    async def wait_send_now(self) -> None:
+        """Wait for a send now; see `RunEmitter.wait_send_now`."""
+        await self._sent_now.wait()
+
+    async def steer(self) -> tuple[JoinedTurn, ...]:
+        """Take queued text turns; see `RunEmitter.steer`."""
+        if self._writer is not None:
+            raise RuntimeError("close the message before taking queued turns")
+        async with self._lock:
+            return await self._steer()
 
     @asynccontextmanager
     async def message(self) -> AsyncGenerator[MessageWriter]:
@@ -174,3 +189,21 @@ class RunEmitterImpl:
             await self.send((ToolEnd(ids[-1]),))
             raise
         await self.send((ToolEnd(ids[-1]),))
+
+
+class SendNowSignal:
+    """Tells a steering handler that the user sent queued turns now."""
+
+    def __init__(self) -> None:
+        self.steers = False
+        self._event = asyncio.Event()
+
+    def set(self) -> None:
+        """Ask the handler to take the queued turns."""
+        self._event.set()
+
+    async def wait(self) -> None:
+        """Mark the handler as steering and wait for the next send now."""
+        self.steers = True
+        await self._event.wait()
+        self._event.clear()

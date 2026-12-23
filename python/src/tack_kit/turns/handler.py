@@ -120,6 +120,27 @@ class RunEmitter(Protocol):
         """
         ...
 
+    async def wait_send_now(self) -> None:
+        """Wait until the user sends queued turns now (CONTRACT.md §7.5).
+
+        From its first call, the handler steers: a send now asks it to take
+        the queued text turns with `steer` instead of ending its run. Until
+        then, a send now stops it and the sent turns start a new run.
+        """
+        ...
+
+    async def steer(self) -> tuple[JoinedTurn, ...]:
+        """Take the queued text turns at the head of the queue into this run.
+
+        Their messages are written to the log at once (§5.2), so no message of
+        this run may be open. Returns the turns taken, oldest first; none when
+        the queue is empty or its head is not a text turn.
+
+        Raises:
+            RuntimeError: A message of this run is open.
+        """
+        ...
+
 
 TurnHandler = Callable[[TurnInput, RunEmitter], Awaitable[None]]
 """The application's code for one turn: `async def handler(turn, out)`.

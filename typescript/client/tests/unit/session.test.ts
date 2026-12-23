@@ -328,6 +328,7 @@ describe('reconnecting', () => {
       archived: false,
       sentTurns: [],
       answeringCards: [],
+      replayedTo: 0,
     });
     expect(errors).toStrictEqual([]);
   });
@@ -429,6 +430,7 @@ describe('reconnecting', () => {
     });
     const session = open({}, conversation({ lastSeq: 1 }));
     let stream = await attach(session);
+    expect(session.getState().replayedTo).toBe(1);
     send(stream, [custom(1), custom(2), custom(3)]);
     await settle();
     stream.close();
@@ -439,10 +441,12 @@ describe('reconnecting', () => {
       .respond(failure(409, 'cursor_ahead'));
     await settle();
     expect(session.timeline.getSnapshot().cursor).toBe(0);
+    expect(session.getState().replayedTo).toBeUndefined();
     server
       .take('GET', '/conversations/c1')
       .respond(json(200, conversation({ lastSeq: 2 })));
     await settle();
+    expect(session.getState().replayedTo).toBe(2);
     stream = server.take('GET', `${STREAM}?after=0`).stream();
     send(stream, [custom(1), custom(2), custom(3)]);
     await settle();

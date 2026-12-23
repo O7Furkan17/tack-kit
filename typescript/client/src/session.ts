@@ -57,6 +57,12 @@ export interface SessionState {
   readonly sentTurns: readonly SentTurn[];
   /** Cards whose answer this session has sent and the log does not show yet. */
   readonly answeringCards: readonly string[];
+  /**
+   * The replay boundary (CONTRACT.md §8.6): records up to this `seq` were in
+   * the log when the session attached, later ones are live. Undefined until
+   * it is captured.
+   */
+  readonly replayedTo: number | undefined;
 }
 
 /** An event for the app: an app `CUSTOM` event or an event of unknown type. */
@@ -245,6 +251,7 @@ class Session implements ConversationSession {
     archived: false,
     sentTurns: [],
     answeringCards: [],
+    replayedTo: undefined,
   };
 
   private loop: AbortController | undefined;
@@ -450,7 +457,8 @@ class Session implements ConversationSession {
       next.error === previous.error &&
       next.archived === previous.archived &&
       next.sentTurns === previous.sentTurns &&
-      next.answeringCards === previous.answeringCards
+      next.answeringCards === previous.answeringCards &&
+      next.replayedTo === previous.replayedTo
     ) {
       return;
     }
@@ -508,7 +516,10 @@ class Session implements ConversationSession {
   }
 
   private capture(conversation: Conversation): void {
-    this.boundary ??= conversation.lastSeq;
+    if (this.boundary === undefined) {
+      this.boundary = conversation.lastSeq;
+      this.setState({ replayedTo: this.boundary });
+    }
     if (conversation.archived) {
       this.finalSeq = conversation.lastSeq;
       if (!this.state.archived) this.setState({ archived: true });
@@ -746,6 +757,7 @@ class Session implements ConversationSession {
     // The new log may lack accepted turns; keep only requests in flight.
     this.setState({
       archived: false,
+      replayedTo: undefined,
       sentTurns: this.state.sentTurns.filter(
         (turn) => turn.status === 'sending',
       ),

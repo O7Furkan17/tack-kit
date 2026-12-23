@@ -1,5 +1,6 @@
 packages:
   - typescript/*
+  - examples/*/web
 
 overrides:
   # eslint-plugin-tsdoc still asks for minimatch 10, which has no patched

@@ -24,7 +24,7 @@ from tack_kit.api.request import (
     single,
 )
 from tack_kit.api.routing import ID_PATTERN, Match, Route, match, strip_root
-from tack_kit.api.sse import KEEPALIVE, record_frame
+from tack_kit.api.sse import KEEPALIVE, record_frame, retry_block
 from tack_kit.clock import Clock, SystemClock
 from tack_kit.contract import (
     CONTRACT_VERSION,
@@ -107,6 +107,7 @@ _ALLOW_HEADERS: Final = "Authorization, Content-Type, Last-Event-ID, Tack-Kit-Co
 _EXPOSE_HEADERS: Final = "Tack-Kit-Contract, Retry-After"
 _CORS_MAX_AGE: Final = "600"
 _HOST_POLL_SECONDS: Final = 0.25
+_RETRY_MS: Final = 1000
 _KEEPALIVE_MS: Final = 15_000
 _ID_ERRORS: Final = {
     "{id}": "conversation_not_found",
@@ -922,6 +923,9 @@ class ChatServer:
             await asyncio.wait_for(send(message), left)
 
         try:
+            # Proxies such as Node's pass the head on with the first body
+            # bytes, so an idle stream would look unopened until a keepalive.
+            await write(retry_block(_RETRY_MS))
             while True:
                 seen = self._notifier.generation(conversation_id)
                 page = await self._store.read_log(

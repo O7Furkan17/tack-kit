@@ -343,6 +343,19 @@ def test_a_stream_sends_live_records_and_keepalives_until_its_lifetime_ends() ->
     asyncio.run(scenario())
 
 
+def test_a_stream_writes_a_first_block_at_once_so_proxies_pass_the_head_on() -> None:
+    async def scenario() -> None:
+        app, _ = server()
+        client = Client(app)
+        async with app.running():
+            conv = await conversation(client)
+            async with client.stream(f"/conversations/{conv}/stream?after=0") as s:
+                assert s.messages[1]["body"] == b"retry: 1000\n\n"
+                assert s.seqs() == []
+
+    asyncio.run(scenario())
+
+
 def test_a_stream_closes_when_the_credential_expires() -> None:
     async def scenario() -> None:
         app, clock = server(expires=START + 5_000)

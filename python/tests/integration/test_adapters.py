@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
 import httpx2
@@ -427,3 +428,15 @@ def test_the_fake_model_streams_its_reply_word_by_word() -> None:
     assert out.texts == ["You said: hello there"]
     out = run(FakeModel(reply=lambda t: f"{t.scope}!", delay_ms=0), turn())
     assert out.texts == ["main!"]
+
+
+def test_the_fake_model_echoes_every_turn_sent_together() -> None:
+    together = replace(
+        turn("first"),
+        joined=(
+            JoinedTurn(turn_id="t3", text="second", page_context=None),
+            JoinedTurn(turn_id="t4", text="third", page_context=None),
+        ),
+    )
+    out = run(FakeModel(delay_ms=0), together)
+    assert out.texts == ["You said: first / second / third"]

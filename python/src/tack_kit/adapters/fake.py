@@ -12,7 +12,8 @@ class FakeModel:
 
     Args:
         reply: A function of the turn that returns the reply. Defaults to
-            `You said: ` and the turn's text.
+            `You said: ` and the texts of the turn and of the turns sent with
+            it, joined by ` / `.
         delay_ms: The pause before each word.
     """
 
@@ -35,4 +36,5 @@ class FakeModel:
 
 
 def _echo(turn: TurnInput) -> str:
-    return f"You said: {turn.text or ''}"
+    texts = [turn.text or "", *(joined.text for joined in turn.joined)]
+    return f"You said: {' / '.join(texts)}"

@@ -295,7 +295,7 @@ _SCENARIOS: dict[str, tuple[str, Settings, Sequence[_Step]]] = {
         ],
     ),
     "cancel-mid-message": (
-        "t1 u1 a1 x1 t2 r1 u2 a2",
+        "t1 u1 a1 x1 t2 r1 t3 u2 a2 u3 a3",
         Settings(),
         [
             _text("k1", "Write a long summary of this page."),
@@ -304,8 +304,39 @@ _SCENARIOS: dict[str, tuple[str, Settings, Sequence[_Step]]] = {
             _emit("t1", Delta("The page starts with ")),
             _text("k2", "Stop, just give me the title."),
             Cancel("t1"),
+            _text("k3", "Then the first heading."),
             *_say("t2", "The title is \u201cGetting started\u201d."),
             Finish("t2"),
+            *_say("t3", "The first heading is \u201cInstall\u201d."),
+            Finish("t3"),
+        ],
+    ),
+    "paused-queue-remove-and-send-now": (
+        "t1 u1 a1 t2 t3 t4 s1 u2 u3 a2",
+        Settings(),
+        [
+            _text("k1", "Summarize this page."),
+            _emit("t1", MessageStart()),
+            _emit("t1", Delta("This page ")),
+            _text("k2", "Shorter, please."),
+            _text("k3", "And in French."),
+            _text("k4", "Add a title."),
+            Cancel("t1"),
+            Cancel("t4"),
+            SendNow("t3"),
+            *_say("t2", "Une page courte."),
+            Finish("t2"),
+        ],
+    ),
+    "archive-while-paused": (
+        "t1 u1 a1 t2 s1",
+        Settings(),
+        [
+            _text("k1", "Summarize this page."),
+            _emit("t1", MessageStart()),
+            _text("k2", "Thanks."),
+            Cancel("t1"),
+            Archive(),
         ],
     ),
     "archive-while-busy": (

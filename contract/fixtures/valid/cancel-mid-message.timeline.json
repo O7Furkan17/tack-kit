@@ -44,7 +44,49 @@
       }
     },
     {
-      "afterSeq": 20,
+      "afterSeq": 12,
+      "timeline": {
+        "items": [
+          {
+            "kind": "message",
+            "id": "u1",
+            "role": "user",
+            "text": "Write a long summary of this page.",
+            "state": "done",
+            "turnId": "t1"
+          },
+          {
+            "kind": "message",
+            "id": "a1",
+            "role": "assistant",
+            "text": "The page starts with ",
+            "state": "done",
+            "turnId": "t1"
+          },
+          {
+            "kind": "tool",
+            "id": "x1",
+            "label": "Reading the page…",
+            "state": "done",
+            "turnId": "t1"
+          },
+          {
+            "kind": "pending",
+            "turnId": "t2",
+            "source": "text",
+            "text": "Stop, just give me the title."
+          }
+        ],
+        "turns": {
+          "t1": "cancelled",
+          "t2": "queued"
+        },
+        "archived": false,
+        "cursor": 12
+      }
+    },
+    {
+      "afterSeq": 29,
       "timeline": {
         "items": [
           {
@@ -85,19 +127,37 @@
             "text": "The title is “Getting started”.",
             "state": "done",
             "turnId": "t2"
+          },
+          {
+            "kind": "message",
+            "id": "u3",
+            "role": "user",
+            "text": "Then the first heading.",
+            "state": "done",
+            "turnId": "t3"
+          },
+          {
+            "kind": "message",
+            "id": "a3",
+            "role": "assistant",
+            "text": "The first heading is “Install”.",
+            "state": "done",
+            "turnId": "t3"
           }
         ],
         "turns": {
           "t1": "cancelled",
-          "t2": "succeeded"
+          "t2": "succeeded",
+          "t3": "succeeded"
         },
         "archived": false,
-        "cursor": 20
+        "cursor": 29
       }
     }
   ],
   "cleanStarts": [
     1,
-    13
+    13,
+    22
   ]
 }

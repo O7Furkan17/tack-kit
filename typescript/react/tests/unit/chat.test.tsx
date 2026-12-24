@@ -292,6 +292,42 @@ describe('Chat', () => {
     expect(session.cancelTurn).toHaveBeenCalledWith('t2');
   });
 
+  it('says the queue is paused when a stop holds the waiting messages', () => {
+    const session = new FakeSession();
+    const waiting = {
+      kind: 'pending',
+      turnId: 't2',
+      source: 'text',
+      text: 'Next',
+    } as const;
+    session.current = timeline(
+      [...RUNNING.items, waiting],
+      {
+        t1: 'running',
+        t2: 'queued',
+      },
+      't1',
+    );
+    render(session);
+    expect(container.querySelector('.tk-paused')).toBeNull();
+
+    act(() => {
+      session.show(
+        timeline([...RUNNING.items, waiting], {
+          t1: 'cancelled',
+          t2: 'queued',
+        }),
+      );
+    });
+
+    const paused = 'Paused. Send a message, or choose Send now, to continue.';
+    expect(container.querySelector('.tk-paused')?.textContent).toBe(paused);
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      `Answer stopped. ${paused}`,
+    );
+    expect(button('Send now')).toBeDefined();
+  });
+
   it('keeps the transcript quiet and announces once how an answer ended', () => {
     const session = new FakeSession();
     session.current = RUNNING;

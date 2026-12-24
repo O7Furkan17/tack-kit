@@ -1,8 +1,9 @@
 {
-  "description": "The label is resolved at acceptance: the first listed capability whose intent and canonical args match, an absent args counting as {}; else the first with the intent; else none. A queued turn's turn_queued info equals its later RunInfo.",
+  "description": "The label is resolved at acceptance: the first listed capability whose intent and canonical args match, an absent args counting as {}; else the first with the intent; else none. A queued turn's turn_queued info equals its later RunInfo, also when a cancel paused it and the next turn started it.",
   "rules": [
     "§4.1",
-    "§7.4 comparison"
+    "§7.4 comparison",
+    "§5.1 rule 6"
   ],
   "app": {
     "intents": [
@@ -54,7 +55,8 @@
     "t4",
     "t5",
     "t6",
-    "t7"
+    "t7",
+    "t8"
   ],
   "clock": 1764000001000,
   "seed": [
@@ -528,9 +530,6 @@
       "clock": 1764000001700
     },
     {
-      "handler": "finish"
-    },
-    {
       "exchange": {
         "request": {
           "method": "POST",
@@ -565,12 +564,50 @@
                   "type": "cancelled"
                 }
               }
-            },
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "clock": 1764000001800
+    },
+    {
+      "handler": "finish"
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "POST",
+          "path": "/conversations/c1/intents",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "clientTurnId": "k8",
+            "intent": "refresh_context"
+          }
+        },
+        "response": {
+          "status": 202,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "turnId": "t8",
+            "status": "queued",
+            "created": true
+          }
+        },
+        "appended": [
+          [
             {
               "seq": 14,
               "event": {
                 "type": "RUN_STARTED",
-                "timestamp": 1764000001700,
+                "timestamp": 1764000001800,
                 "threadId": "c1",
                 "runId": "t7",
                 "metadata": {
@@ -583,16 +620,64 @@
                   }
                 }
               }
+            },
+            {
+              "seq": 15,
+              "event": {
+                "type": "CUSTOM",
+                "timestamp": 1764000001800,
+                "name": "tack-kit.turn_queued",
+                "value": {
+                  "turnId": "t8",
+                  "info": {
+                    "source": "intent",
+                    "clientTurnId": "k8",
+                    "intent": "refresh_context",
+                    "maxSeconds": 600
+                  }
+                }
+              }
             }
           ],
           [
             {
-              "seq": 15,
+              "seq": 16,
               "event": {
                 "type": "RUN_FINISHED",
-                "timestamp": 1764000001700,
+                "timestamp": 1764000001800,
                 "threadId": "c1",
                 "runId": "t7",
+                "outcome": {
+                  "type": "success"
+                }
+              }
+            },
+            {
+              "seq": 17,
+              "event": {
+                "type": "RUN_STARTED",
+                "timestamp": 1764000001800,
+                "threadId": "c1",
+                "runId": "t8",
+                "metadata": {
+                  "tack-kit": {
+                    "source": "intent",
+                    "clientTurnId": "k8",
+                    "intent": "refresh_context",
+                    "maxSeconds": 600
+                  }
+                }
+              }
+            }
+          ],
+          [
+            {
+              "seq": 18,
+              "event": {
+                "type": "RUN_FINISHED",
+                "timestamp": 1764000001800,
+                "threadId": "c1",
+                "runId": "t8",
                 "outcome": {
                   "type": "success"
                 }

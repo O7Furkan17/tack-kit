@@ -53,6 +53,7 @@ class ConversationState:
         tools: The open tool calls, in the order they started.
         open_cards: The id of the open card, by kind.
         queue: The waiting turns, oldest first.
+        paused: Whether the queue waits for a user's request (§5.1 rule 6).
     """
 
     last_ts: int
@@ -63,6 +64,7 @@ class ConversationState:
     tools: tuple[str, ...] = ()
     open_cards: Mapping[str, str] = field(default_factory=dict[str, str])
     queue: tuple[QueueEntry, ...] = ()
+    paused: bool = False
 
 
 @dataclass(frozen=True)

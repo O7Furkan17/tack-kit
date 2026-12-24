@@ -1,0 +1,12 @@
+{"seq":1,"event":{"type":"RUN_STARTED","timestamp":1764000000100,"threadId":"c1","runId":"t1","metadata":{"tack-kit":{"source":"text","clientTurnId":"k1","maxSeconds":600}}}}
+{"seq":2,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000000100,"messageId":"u1","role":"user"}}
+{"seq":3,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000000100,"messageId":"u1","delta":"Summarize this page."}}
+{"seq":4,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000000100,"messageId":"u1"}}
+{"seq":5,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000000200,"messageId":"a1","role":"assistant"}}
+{"seq":6,"event":{"type":"CUSTOM","timestamp":1764000000300,"name":"tack-kit.turn_queued","value":{"turnId":"t2","info":{"source":"text","clientTurnId":"k2","maxSeconds":600},"text":"Thanks."}}}
+{"seq":7,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000000400,"messageId":"a1"}}
+{"seq":8,"event":{"type":"RUN_FINISHED","timestamp":1764000000400,"threadId":"c1","runId":"t1","outcome":{"type":"cancelled"}}}
+{"seq":9,"event":{"type":"RUN_STARTED","timestamp":1764000000500,"threadId":"c1","runId":"s1","metadata":{"tack-kit":{"source":"server","maxSeconds":600}}}}
+{"seq":10,"event":{"type":"CUSTOM","timestamp":1764000000500,"name":"tack-kit.turn_dequeued","value":{"turnId":"t2","reason":"archived"}}}
+{"seq":11,"event":{"type":"CUSTOM","timestamp":1764000000500,"name":"tack-kit.conversation_archived","value":{}}}
+{"seq":12,"event":{"type":"RUN_FINISHED","timestamp":1764000000500,"threadId":"c1","runId":"s1","outcome":{"type":"success"}}}

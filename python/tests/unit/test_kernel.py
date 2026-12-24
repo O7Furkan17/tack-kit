@@ -1544,13 +1544,12 @@ def test_cancelling_a_steered_turn_cancels_the_run_it_joined() -> None:
     plan = conversation.do(Cancel("i3"))
 
     assert plan.result == Cancelled("cancelled")
-    assert conversation.events(plan) == [
-        "RUN_FINISHED cancelled i1",
-        "RUN_STARTED i4",
-    ]
-    assert (plan.stop, plan.dispatch) == ("i1", "i4")
+    # The queued turn waits in a paused queue (§5.1 rule 6).
+    assert conversation.events(plan) == ["RUN_FINISHED cancelled i1"]
+    assert (plan.stop, plan.dispatch) == ("i1", None)
     statuses = [conversation.turns[t].status for t in ("i1", "i3", "i4")]
-    assert statuses == ["cancelled", "cancelled", "running"]
+    assert statuses == ["cancelled", "cancelled", "queued"]
+    assert plan.state.paused
 
 
 def test_a_turn_steered_into_a_server_run_cannot_be_cancelled() -> None:
@@ -1926,7 +1925,7 @@ def test_a_steered_turn_cancel_comes_before_the_recovery_that_is_due() -> None:
     plan = conversation.do(Cancel("i3"), after_ms=_TTL)
 
     assert plan.result == Cancelled("cancelled")
-    assert conversation.events(plan) == ["RUN_FINISHED cancelled i1", "RUN_STARTED i4"]
+    assert conversation.events(plan) == ["RUN_FINISHED cancelled i1"]
 
 
 def test_a_refused_cancel_of_a_steered_turn_still_writes_the_recovery_that_is_due() -> (
@@ -1942,3 +1941,160 @@ def test_a_refused_cancel_of_a_steered_turn_still_writes_the_recovery_that_is_du
     assert plan.result == Refused("turn_not_cancellable")
     assert conversation.events(plan) == ["RUN_ERROR turn_lost"]
     assert conversation.turns["i2"].status == "failed"
+
+
+_STARTS_TEXT = ["TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"]
+
+
+def _paused() -> Conversation:
+    # i1 was cancelled while text turn i3 waits (§5.1 rule 6).
+    conversation = _running()
+    conversation.do(_text("k2", "Two"))
+    plan = conversation.do(Cancel("i1"))
+    assert conversation.events(plan) == ["RUN_FINISHED cancelled i1"]
+    assert (plan.stop, plan.dispatch, plan.state.paused) == ("i1", None, True)
+    return conversation
+
+
+def test_a_stop_pauses_the_queue_until_the_next_turn_starts_it() -> None:
+    conversation = _paused()
+
+    plan = conversation.do(_text("k3", "Three"))
+
+    assert plan.result == Accepted("i4", "queued")
+    assert conversation.events(plan) == [
+        "RUN_STARTED i3",
+        *_STARTS_TEXT,
+        "CUSTOM tack-kit.turn_queued",
+    ]
+    assert (plan.dispatch, plan.state.paused) == ("i3", False)
+    assert plan.state.run is not None
+    assert plan.state.run.lease_expires_ms > 0
+    assert conversation.state_in_log() == conversation.state_from_log()
+
+
+def test_nothing_starts_a_paused_queue_on_its_own() -> None:
+    conversation = _paused()
+
+    plan = conversation.do(Recover(), after_ms=_TTL * 3)
+
+    assert (plan.append, plan.dispatch, plan.state.paused) == ((), None, True)
+    assert conversation.turns["i3"].status == "queued"
+
+
+def test_a_stop_with_only_held_server_runs_waiting_starts_the_next() -> None:
+    conversation = _running()
+    conversation.do(StartServerRun("digest"))
+
+    plan = conversation.do(Cancel("i1"))
+
+    assert conversation.events(plan) == ["RUN_FINISHED cancelled i1", "RUN_STARTED i3"]
+    assert (plan.dispatch, plan.state.paused) == ("i3", False)
+
+
+def test_a_paused_queue_starts_its_first_user_turn_ahead_of_held_server_runs() -> None:
+    conversation = _running()
+    conversation.do(StartServerRun("digest"))
+    conversation.do(_text("k2", "Two"))
+    conversation.do(Cancel("i1"))
+    held = conversation.do(StartServerRun("other"))
+    assert (held.result, held.append) == (Accepted("i5", "queued"), ())
+
+    plan = conversation.do(_text("k3", "Three"))
+
+    assert conversation.events(plan)[0] == "RUN_STARTED i4"
+    finished = conversation.do(Finish("i4"))
+    assert conversation.events(finished)[1] == "RUN_STARTED i3"
+
+
+def test_removing_the_last_waiting_user_turn_starts_the_held_server_run() -> None:
+    conversation = _running()
+    conversation.do(StartServerRun("digest"))
+    conversation.do(_text("k2", "Two"))
+    conversation.do(Cancel("i1"))
+
+    plan = conversation.do(Cancel("i4"))
+
+    assert plan.result == Cancelled("cancelled")
+    assert conversation.events(plan) == [
+        "RUN_STARTED i5",
+        "CUSTOM tack-kit.turn_dequeued",
+        "RUN_FINISHED success i5",
+        "RUN_STARTED i3",
+    ]
+    assert (plan.dispatch, plan.state.paused) == ("i3", False)
+    assert conversation.turns["i5"].status == "succeeded"
+    assert conversation.state_in_log() == conversation.state_from_log()
+
+
+def test_removing_a_waiting_turn_keeps_the_queue_paused_while_others_wait() -> None:
+    conversation = _paused()
+    conversation.do(_text("k3", "Three"))
+    conversation.do(Cancel("i3"))
+    conversation.do(_text("k4", "Four"))
+
+    plan = conversation.do(Cancel("i6"))
+
+    assert conversation.events(plan) == ["CUSTOM tack-kit.turn_dequeued"]
+
+
+def test_a_card_answer_accepted_while_paused_starts_the_queue_first() -> None:
+    conversation = _with_open_card()
+    conversation.do(_text("k2"))
+    conversation.do(_text("k3", "Three"))
+    conversation.do(Cancel("i4"))
+
+    plan = conversation.do(_answer("k4", "i3"))
+
+    assert plan.result == Accepted("i7", "queued")
+    assert conversation.events(plan) == [
+        "RUN_STARTED i6",
+        *_STARTS_TEXT,
+        "CUSTOM tack-kit.turn_queued",
+        "ACTIVITY_SNAPSHOT",
+    ]
+
+
+def test_send_now_of_a_paused_queue_starts_the_sent_turns_together() -> None:
+    conversation = _running()
+    conversation.do(_text("k2", "Two"))
+    conversation.do(_text("k3", "Three"))
+    conversation.do(Cancel("i1"))
+
+    plan = conversation.do(SendNow("i4"))
+
+    assert plan.result == SentNow("running")
+    assert conversation.events(plan) == [
+        "RUN_STARTED i3",
+        *_STARTS_TEXT,
+        "CUSTOM tack-kit.turn_dequeued",
+        *_STARTS_TEXT,
+    ]
+    assert (plan.dispatch, plan.state.paused) == ("i3", False)
+    assert [turn.turn_id for turn in plan.joined] == ["i4"]
+    assert conversation.state_in_log() == conversation.state_from_log()
+
+
+def test_send_now_behind_a_paused_intent_is_refused() -> None:
+    conversation = _running()
+    conversation.do(_intent("k2"))
+    conversation.do(_text("k3", "Three"))
+    conversation.do(Cancel("i1"))
+
+    plan = conversation.do(SendNow("i4"))
+
+    assert (plan.result, plan.append) == (Refused("turn_not_sendable"), ())
+
+
+def test_a_stop_starts_the_turns_sent_now_instead_of_pausing() -> None:
+    conversation = _running()
+    conversation.do(_text("k2", "Two"))
+    conversation.do(SendNow("i3", steers=True))
+
+    plan = conversation.do(Cancel("i1"))
+
+    assert conversation.events(plan)[:2] == [
+        "RUN_FINISHED cancelled i1",
+        "RUN_STARTED i3",
+    ]
+    assert (plan.dispatch, plan.state.paused) == ("i3", False)

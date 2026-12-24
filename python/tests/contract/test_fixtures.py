@@ -520,6 +520,8 @@ class _Stream:
     queue: list[TurnQueuedValue] = field(default_factory=list[TurnQueuedValue])
     # CONTRACT.md §7.5.
     sent: list[str] = field(default_factory=list[str])
+    # Rule 6: a cancel left user turns waiting.
+    paused: bool = False
     open_message: TextMessageStart | None = None
     open_tools: set[str] = field(default_factory=set[str])
     tool_ids: set[str] = field(default_factory=set[str])
@@ -609,7 +611,9 @@ def check_stream(
             # Rule 4.
             _require(stream.open_run is not None, record, "event outside a run")
         _check_event(stream, index)
-    assert stream.open_run is not None or not stream.queue, "queued turns left"
+    assert stream.open_run is not None or not stream.queue or stream.paused, (
+        "queued turns left"
+    )
 
 
 def _check_event(stream: _Stream, index: int) -> None:
@@ -693,6 +697,7 @@ def _check_run_started(stream: _Stream, index: int, event: RunStarted) -> None:
     )
     if event.run_id in queued:
         # Rule 6.
+        stream.paused = False
         head = stream.queue.pop(0)
         _require(head.turn_id == event.run_id, record, "queue order broken")
         _require(head.info == info, record, "RunInfo differs from turn_queued")
@@ -888,9 +893,20 @@ def _check_terminal(stream: _Stream, index: int, event: RunFinished | RunError) 
             )
     # Rule 7: the run is closed from here on.
     stream.open_run = None
-    if stream.queue:
+    following = stream.at(index + 1)
+    cancelled = isinstance(event, RunFinished) and event.outcome.type == "cancelled"
+    if stream.paused or (cancelled and stream.queue and not stream.sent):
+        # Rule 6: the queue waits for a user's request.
+        stream.paused = bool(stream.queue)
+        _require(
+            following is None
+            or not _same_append(stream, record, following)
+            or not isinstance(following.event, RunStarted),
+            record,
+            "a turn starts in the append that pauses the queue",
+        )
+    elif stream.queue:
         # Rule 6.
-        following = stream.at(index + 1)
         _require(
             following is not None
             and _same_append(stream, record, following)
@@ -1072,19 +1088,17 @@ def _check_custom(stream: _Stream, index: int, event: Custom) -> None:
         kinds = [
             isinstance(earlier.event, Custom) and earlier.event.name == TURN_DEQUEUED
             for earlier in _start_of_append(stream, index)
+            if not isinstance(earlier.event, RunStarted)
         ]
         _require(
             kinds == sorted(kinds, reverse=True),
             record,
             "the archive append closes an item before it dequeues a turn",
         )
-        # Rule 13.
-        previous = stream.at(index - 1)
-        idle = (
-            previous is not None
-            and _same_append(stream, previous, record)
-            and isinstance(previous.event, RunStarted)
-            and isinstance(previous.event.metadata.tack_kit, ServerSource)
+        # Rule 13: an archive with no run open starts a run of its own.
+        first = next(iter(_start_of_append(stream, index)), record)
+        idle = isinstance(first.event, RunStarted) and isinstance(
+            first.event.metadata.tack_kit, ServerSource
         )
         assert following is not None
         assert isinstance(following.event, RunFinished)

@@ -8,7 +8,6 @@
     "t1",
     "u1",
     "t2",
-    "u2",
     "t2b",
     "u2b"
   ],
@@ -399,48 +398,6 @@
                   "type": "cancelled"
                 }
               }
-            },
-            {
-              "seq": 7,
-              "event": {
-                "type": "RUN_STARTED",
-                "timestamp": 1764000000400,
-                "threadId": "c1",
-                "runId": "t2",
-                "metadata": {
-                  "tack-kit": {
-                    "source": "text",
-                    "clientTurnId": "k2",
-                    "maxSeconds": 600
-                  }
-                }
-              }
-            },
-            {
-              "seq": 8,
-              "event": {
-                "type": "TEXT_MESSAGE_START",
-                "timestamp": 1764000000400,
-                "messageId": "u2",
-                "role": "user"
-              }
-            },
-            {
-              "seq": 9,
-              "event": {
-                "type": "TEXT_MESSAGE_CONTENT",
-                "timestamp": 1764000000400,
-                "messageId": "u2",
-                "delta": "Second question."
-              }
-            },
-            {
-              "seq": 10,
-              "event": {
-                "type": "TEXT_MESSAGE_END",
-                "timestamp": 1764000000400,
-                "messageId": "u2"
-              }
             }
           ]
         ]
@@ -465,8 +422,7 @@
             "id": "c1",
             "scope": "help-panel",
             "archived": false,
-            "lastSeq": 10,
-            "openRunSeq": 7,
+            "lastSeq": 6,
             "createdAt": 1764000000050,
             "lastActiveAt": 1764000000200
           }

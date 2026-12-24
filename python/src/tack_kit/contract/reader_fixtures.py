@@ -578,7 +578,13 @@ def _() -> Checkpoints:
 @_expect("cancel-mid-message")
 def _() -> Checkpoints:
     follow_up = "Stop, just give me the title."
+    then = "Then the first heading."
     question = _user("u1", "Write a long summary of this page.", "t1")
+    stopped = [
+        question,
+        _bot("a1", "The page starts with ", "t1"),
+        _tool("x1", "Reading the page…", "t1"),
+    ]
     return [
         (
             8,
@@ -595,19 +601,103 @@ def _() -> Checkpoints:
             ),
         ),
         (
-            20,
+            12,
             _timeline(
-                20,
-                [
-                    question,
-                    _bot("a1", "The page starts with ", "t1"),
-                    _tool("x1", "Reading the page…", "t1"),
-                    _user("u2", follow_up, "t2"),
-                    _bot("a2", "The title is “Getting started”.", "t2"),
-                ],
-                {"t1": "cancelled", "t2": "succeeded"},
+                12,
+                [*stopped, _pending_text("t2", follow_up)],
+                {"t1": "cancelled", "t2": "queued"},
             ),
         ),
+        (
+            29,
+            _timeline(
+                29,
+                [
+                    *stopped,
+                    _user("u2", follow_up, "t2"),
+                    _bot("a2", "The title is “Getting started”.", "t2"),
+                    _user("u3", then, "t3"),
+                    _bot("a3", "The first heading is “Install”.", "t3"),
+                ],
+                {"t1": "cancelled", "t2": "succeeded", "t3": "succeeded"},
+            ),
+        ),
+    ]
+
+
+@_expect("paused-queue-remove-and-send-now")
+def _() -> Checkpoints:
+    question = _user("u1", "Summarize this page.", "t1")
+    stopped = [question, _bot("a1", "This page ", "t1")]
+    return [
+        (
+            11,
+            _timeline(
+                11,
+                [
+                    *stopped,
+                    _pending_text("t2", "Shorter, please."),
+                    _pending_text("t3", "And in French."),
+                    _pending_text("t4", "Add a title."),
+                ],
+                {"t1": "cancelled", "t2": "queued", "t3": "queued", "t4": "queued"},
+            ),
+        ),
+        (
+            14,
+            _timeline(
+                14,
+                [
+                    *stopped,
+                    _pending_text("t2", "Shorter, please."),
+                    _pending_text("t3", "And in French."),
+                ],
+                {
+                    "t1": "cancelled",
+                    "t2": "queued",
+                    "t3": "queued",
+                    "t4": "cancelled",
+                    "s1": "succeeded",
+                },
+            ),
+        ),
+        (
+            26,
+            _timeline(
+                26,
+                [
+                    *stopped,
+                    _user("u2", "Shorter, please.", "t2"),
+                    _user("u3", "And in French.", "t3"),
+                    _bot("a2", "Une page courte.", "t2"),
+                ],
+                {
+                    "t1": "cancelled",
+                    "t2": "succeeded",
+                    "t3": "succeeded",
+                    "t4": "cancelled",
+                    "s1": "succeeded",
+                },
+            ),
+        ),
+    ]
+
+
+@_expect("archive-while-paused")
+def _() -> Checkpoints:
+    return [
+        (
+            12,
+            _timeline(
+                12,
+                [
+                    _user("u1", "Summarize this page.", "t1"),
+                    _bot("a1", "", "t1"),
+                ],
+                {"t1": "cancelled", "t2": "cancelled", "s1": "succeeded"},
+                archived=True,
+            ),
+        )
     ]
 
 
@@ -2244,7 +2334,9 @@ CLEAN_STARTS: Final[dict[str, tuple[int, ...]]] = {
     "archive-running-server-run": (1, 9),
     "archive-while-busy": (1,),
     "archive-while-idle": (1, 9),
-    "cancel-mid-message": (1, 13),
+    "cancel-mid-message": (1, 13, 22),
+    "paused-queue-remove-and-send-now": (1,),
+    "archive-while-paused": (1,),
     "cancel-queued-during-recovery": (1, 12),
     "card-answer-during-open-message": (1, 21),
     "card-answered-no-summary": (1,),

@@ -459,11 +459,14 @@ async def test_the_next_turn_waits_until_a_stopped_handler_has_finished() -> Non
 
         await c.service.cancel(c.conversation_id, "u1", first)
         await settle()
+        # The cancel paused the queue; the next turn sent starts it (§5.1 rule 6).
+        await c.send("k3", "three")
+        await settle()
         assert seen == ["start one"]
 
         unwound.set()
         await settle()
-        assert seen == ["start one", "one unwound", "start two"]
+        assert seen == ["start one", "one unwound", "start two", "start three"]
 
 
 async def test_sent_now_turns_start_together_with_the_joined_texts() -> None:
@@ -759,11 +762,13 @@ async def test_a_run_stopped_while_it_waits_keeps_the_next_one_waiting_too() -> 
         await settle()
         await c.service.cancel(c.conversation_id, "u1", second)
         await settle()
+        await c.send("k4", "four")
+        await settle()
         assert seen == ["start one"]
 
         unwound.set()
         await settle()
-        assert seen == ["start one", "one unwound", "start three"]
+        assert seen == ["start one", "one unwound", "start three", "start four"]
 
 
 async def test_a_failed_heartbeat_neither_stops_renewal_nor_loses_the_finish() -> None:

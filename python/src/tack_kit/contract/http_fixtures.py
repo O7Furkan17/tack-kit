@@ -1238,17 +1238,13 @@ def _(logs: ValidLog) -> dict[str, Json]:
     )
     show(5, _T + 200)
     f.at(_T + 400)
-    f.mint("u2")
     f.exchange(
         _post("/conversations/c1/turns/t1/cancel", {}),
         _ok(200, _cancel_result("t1", "cancelled")),
-        f.records(
-            "c1",
-            _finished("c1", "t1", "cancelled"),
-            *_text("c1", "t2", "k2", "u2", "Second question."),
-        ),
+        f.records("c1", _finished("c1", "t1", "cancelled")),
     )
-    show(10, _T + 200, 7)
+    # The queue is paused (§5.1 rule 6), so no run is open.
+    show(6, _T + 200, None)
     f.mint("t2b", "u2b")
     f.exchange(
         _post("/conversations/c2/turns", {"clientTurnId": "k2", "text": "Again."}),
@@ -1612,8 +1608,9 @@ def _(logs: ValidLog) -> dict[str, Json]:
         "The label is resolved at acceptance: the first listed capability whose "
         "intent and canonical args match, an absent args counting as {}; else "
         "the first with the intent; else none. A queued turn's turn_queued info "
-        "equals its later RunInfo.",
-        ["§4.1", "§7.4 comparison"],
+        "equals its later RunInfo, also when a cancel paused it and the next "
+        "turn started it.",
+        ["§4.1", "§7.4 comparison", "§5.1 rule 6"],
         app={
             "intents": [
                 {"name": "summarize_page", "scopes": "*", "needsCapability": True},
@@ -1667,14 +1664,21 @@ def _(logs: ValidLog) -> dict[str, Json]:
         f.records("c1", _queued("t7", queued)),
     )
     f.at(f.now + 100)
-    f.handler("finish")
     f.exchange(
         _post("/conversations/c1/turns/t6/cancel", {}),
         _ok(200, _cancel_result("t6", "cancelled")),
-        f.records(
-            "c1", _finished("c1", "t6", "cancelled"), _started("c1", "t7", queued)
-        ),
-        f.records("c1", _finished("c1", "t7")),
+        f.records("c1", _finished("c1", "t6", "cancelled")),
+    )
+    f.at(f.now + 100)
+    f.handler("finish")
+    f.mint("t8")
+    last = _intent("k8", "refresh_context")
+    f.exchange(
+        _post(intents, {"clientTurnId": "k8", "intent": "refresh_context"}),
+        _ok(202, _accepted("t8", "queued", created=True)),
+        f.records("c1", _started("c1", "t7", queued), _queued("t8", last)),
+        f.records("c1", _finished("c1", "t7"), _started("c1", "t8", last)),
+        f.records("c1", _finished("c1", "t8")),
     )
     return f.build()
 
@@ -1687,7 +1691,8 @@ def _(logs: ValidLog) -> dict[str, Json]:
         "queued card answer or a running server run with turn_not_cancellable, "
         "then dequeues a "
         "queued text or intent turn, then ends a running turn itself before it "
-        "answers, so the response reads cancelled.",
+        "answers, so the response reads cancelled. The queued card answer then "
+        "waits in a paused queue.",
         ["§5.4 rule 12", "§7.5", "§9.2"],
         app={"cardKinds": [_SAVE_KIND]},
         clock=_T + 60_000,
@@ -1775,10 +1780,9 @@ def _(logs: ValidLog) -> dict[str, Json]:
     f.exchange(
         cancel("c2", "t1"),
         _ok(200, _cancel_result("t1", "cancelled")),
-        f.records(
-            "c2", _finished("c2", "t1", "cancelled"), _started("c2", "t3", answer)
-        ),
+        f.records("c2", _finished("c2", "t1", "cancelled")),
     )
+    f.exchange(cancel("c2", "t3"), _err(409, "turn_not_cancellable"))
     f.exchange(cancel("c2", "t1"), _ok(200, _cancel_result("t1", "cancelled")))
     f.exchange(cancel("c2", "t99"), _err(404, "turn_not_found"))
     return f.build()
@@ -1798,7 +1802,8 @@ def _(logs: ValidLog) -> dict[str, Json]:
         "nothing. A steering handler is asked instead and takes the sent turns "
         "in an append of its own after the request's, so the turn reads queued. "
         "A running, steered or ended turn reads its status and nothing is "
-        "written.",
+        "written. A cancel of the sent turns' run pauses the turns behind it, "
+        "and the next turn accepted starts them.",
         ["§5.1 rule 6", "§5.2", "§5.4 rule 12", "§7.5", "§9.2"],
         app={"intents": [{"name": "go", "scopes": "*", "needsCapability": False}]},
         clock=_T + 1_000,
@@ -1867,13 +1872,21 @@ def _(logs: ValidLog) -> dict[str, Json]:
     f.exchange(
         _post("/conversations/c1/turns/t2/cancel", {}),
         _ok(200, _cancel_result("t2", "cancelled")),
+        f.records("c1", _finished("c1", "t2", "cancelled")),
+    )
+    f.at(f.now + 100)
+    f.mint("t6")
+    f.exchange(
+        submit("k6", "Rounded."),
+        _ok(202, _accepted("t6", "queued", created=True)),
         f.records(
             "c1",
-            _finished("c1", "t2", "cancelled"),
             _started("c1", "t4", _intent("k4", "go")),
+            _queued(
+                "t6", TextSource(max_seconds=_SECONDS, client_turn_id="k6"), "Rounded."
+            ),
         ),
     )
-    queue("t6", "k6", "Rounded.")
     f.at(f.now + 100)
     f.mint("u5", "u6")
     f.exchange(

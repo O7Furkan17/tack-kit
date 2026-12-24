@@ -1,5 +1,5 @@
 {
-  "description": "Send now sends every queued user turn from the head of the queue through the named one, together; the user turns keep their order. A queued intent, or a text turn behind one, is refused with 409 turn_not_sendable and nothing is written. While the running turn's handler does not steer, one append records the send now, ends that turn as cancelled, starts the first sent turn and joins the other to its run, so the sent turn reads running. A repeated request writes nothing. A steering handler is asked instead and takes the sent turns in an append of its own after the request's, so the turn reads queued. A running, steered or ended turn reads its status and nothing is written.",
+  "description": "Send now sends every queued user turn from the head of the queue through the named one, together; the user turns keep their order. A queued intent, or a text turn behind one, is refused with 409 turn_not_sendable and nothing is written. While the running turn's handler does not steer, one append records the send now, ends that turn as cancelled, starts the first sent turn and joins the other to its run, so the sent turn reads running. A repeated request writes nothing. A steering handler is asked instead and takes the sent turns in an append of its own after the request's, so the turn reads queued. A running, steered or ended turn reads its status and nothing is written. A cancel of the sent turns' run pauses the turns behind it, and the next turn accepted starts them.",
   "rules": [
     "§5.1 rule 6",
     "§5.2",
@@ -597,23 +597,6 @@
                   "type": "cancelled"
                 }
               }
-            },
-            {
-              "seq": 20,
-              "event": {
-                "type": "RUN_STARTED",
-                "timestamp": 1764000001600,
-                "threadId": "c1",
-                "runId": "t4",
-                "metadata": {
-                  "tack-kit": {
-                    "source": "intent",
-                    "clientTurnId": "k4",
-                    "intent": "go",
-                    "maxSeconds": 600
-                  }
-                }
-              }
             }
           ]
         ]
@@ -650,6 +633,23 @@
         },
         "appended": [
           [
+            {
+              "seq": 20,
+              "event": {
+                "type": "RUN_STARTED",
+                "timestamp": 1764000001700,
+                "threadId": "c1",
+                "runId": "t4",
+                "metadata": {
+                  "tack-kit": {
+                    "source": "intent",
+                    "clientTurnId": "k4",
+                    "intent": "go",
+                    "maxSeconds": 600
+                  }
+                }
+              }
+            },
             {
               "seq": 21,
               "event": {

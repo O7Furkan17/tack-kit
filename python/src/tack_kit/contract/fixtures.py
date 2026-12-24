@@ -587,28 +587,82 @@ def _(log: _Log) -> None:
 @_valid(
     "cancel-mid-message",
     "A running turn is cancelled with an assistant message and a tool call "
-    "open. One append closes both, writes RUN_FINISHED with outcome cancelled "
-    "and starts the queued turn.",
+    "open. One append closes both and writes RUN_FINISHED with outcome "
+    "cancelled; the queued turn waits in a paused queue. The next turn the "
+    "user sends starts it, and the new turn queues behind it.",
 )
 def _(log: _Log) -> None:
     follow_up = "Stop, just give me the title."
+    then = "Then the first heading."
+    text = TextSource(max_seconds=_RUN_SECONDS, client_turn_id="k2")
     log.append(*_text_turn("t1", "k1", "u1", "Write a long summary of this page."))
     log.append(_start("a1"))
     log.append(_tool_start("x1", "Reading the page…", parent_message_id="a1"))
     log.append(_delta("a1", "The page starts with "))
+    log.append(_queued("t2", text, follow_up))
+    log.append(*_tool_end("x1", "r1"), _end("a1"), _run_finished("t1", "cancelled"))
     log.append(
-        _queued(
-            "t2", TextSource(max_seconds=_RUN_SECONDS, client_turn_id="k2"), follow_up
-        )
-    )
-    log.append(
-        *_tool_end("x1", "r1"),
-        _end("a1"),
-        _run_finished("t1", "cancelled"),
         *_text_turn("t2", "k2", "u2", follow_up),
+        _queued("t3", TextSource(max_seconds=_RUN_SECONDS, client_turn_id="k3"), then),
     )
     _reply(log, "a2", "The title is “Getting started”.")
+    log.append(_run_finished("t2"), *_text_turn("t3", "k3", "u3", then))
+    _reply(log, "a3", "The first heading is “Install”.")
+    log.append(_run_finished("t3"))
+
+
+@_valid(
+    "paused-queue-remove-and-send-now",
+    "Three turns wait when the running turn is cancelled, so the queue is "
+    "paused. Removing the last one writes its turn_dequeued in a server run of "
+    "its own. A send now of the second starts the first at once, with the "
+    "second joining its run and no turn_sent_now.",
+)
+def _(log: _Log) -> None:
+    def text(key: str) -> TextSource:
+        return TextSource(max_seconds=_RUN_SECONDS, client_turn_id=key)
+
+    log.append(*_text_turn("t1", "k1", "u1", "Summarize this page."))
+    log.append(_start("a1"))
+    log.append(_delta("a1", "This page "))
+    log.append(_queued("t2", text("k2"), "Shorter, please."))
+    log.append(_queued("t3", text("k3"), "And in French."))
+    log.append(_queued("t4", text("k4"), "Add a title."))
+    log.append(_end("a1"), _run_finished("t1", "cancelled"))
+    log.append(
+        _run_started("s1", ServerSource(max_seconds=_RUN_SECONDS)),
+        _dequeued("t4", "cancelled"),
+        _run_finished("s1"),
+    )
+    log.append(
+        *_text_turn("t2", "k2", "u2", "Shorter, please."),
+        _steered("t3", "u3"),
+        *_user_text("u3", "And in French."),
+    )
+    _reply(log, "a2", "Une page courte.")
     log.append(_run_finished("t2"))
+
+
+@_valid(
+    "archive-while-paused",
+    "The running turn is cancelled while a turn waits, so the queue is paused. "
+    "An archive then dequeues the waiting turn inside a server run of its own.",
+)
+def _(log: _Log) -> None:
+    log.append(*_text_turn("t1", "k1", "u1", "Summarize this page."))
+    log.append(_start("a1"))
+    log.append(
+        _queued(
+            "t2", TextSource(max_seconds=_RUN_SECONDS, client_turn_id="k2"), "Thanks."
+        )
+    )
+    log.append(_end("a1"), _run_finished("t1", "cancelled"))
+    log.append(
+        _run_started("s1", ServerSource(max_seconds=_RUN_SECONDS)),
+        _dequeued("t2", "archived"),
+        _archived(),
+        _run_finished("s1"),
+    )
 
 
 @_valid(

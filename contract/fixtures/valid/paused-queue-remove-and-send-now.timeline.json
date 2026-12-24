@@ -1,0 +1,156 @@
+{
+  "checkpoints": [
+    {
+      "afterSeq": 11,
+      "timeline": {
+        "items": [
+          {
+            "kind": "message",
+            "id": "u1",
+            "role": "user",
+            "text": "Summarize this page.",
+            "state": "done",
+            "turnId": "t1"
+          },
+          {
+            "kind": "message",
+            "id": "a1",
+            "role": "assistant",
+            "text": "This page ",
+            "state": "done",
+            "turnId": "t1"
+          },
+          {
+            "kind": "pending",
+            "turnId": "t2",
+            "source": "text",
+            "text": "Shorter, please."
+          },
+          {
+            "kind": "pending",
+            "turnId": "t3",
+            "source": "text",
+            "text": "And in French."
+          },
+          {
+            "kind": "pending",
+            "turnId": "t4",
+            "source": "text",
+            "text": "Add a title."
+          }
+        ],
+        "turns": {
+          "t1": "cancelled",
+          "t2": "queued",
+          "t3": "queued",
+          "t4": "queued"
+        },
+        "archived": false,
+        "cursor": 11
+      }
+    },
+    {
+      "afterSeq": 14,
+      "timeline": {
+        "items": [
+          {
+            "kind": "message",
+            "id": "u1",
+            "role": "user",
+            "text": "Summarize this page.",
+            "state": "done",
+            "turnId": "t1"
+          },
+          {
+            "kind": "message",
+            "id": "a1",
+            "role": "assistant",
+            "text": "This page ",
+            "state": "done",
+            "turnId": "t1"
+          },
+          {
+            "kind": "pending",
+            "turnId": "t2",
+            "source": "text",
+            "text": "Shorter, please."
+          },
+          {
+            "kind": "pending",
+            "turnId": "t3",
+            "source": "text",
+            "text": "And in French."
+          }
+        ],
+        "turns": {
+          "t1": "cancelled",
+          "t2": "queued",
+          "t3": "queued",
+          "t4": "cancelled",
+          "s1": "succeeded"
+        },
+        "archived": false,
+        "cursor": 14
+      }
+    },
+    {
+      "afterSeq": 26,
+      "timeline": {
+        "items": [
+          {
+            "kind": "message",
+            "id": "u1",
+            "role": "user",
+            "text": "Summarize this page.",
+            "state": "done",
+            "turnId": "t1"
+          },
+          {
+            "kind": "message",
+            "id": "a1",
+            "role": "assistant",
+            "text": "This page ",
+            "state": "done",
+            "turnId": "t1"
+          },
+          {
+            "kind": "message",
+            "id": "u2",
+            "role": "user",
+            "text": "Shorter, please.",
+            "state": "done",
+            "turnId": "t2"
+          },
+          {
+            "kind": "message",
+            "id": "u3",
+            "role": "user",
+            "text": "And in French.",
+            "state": "done",
+            "turnId": "t3"
+          },
+          {
+            "kind": "message",
+            "id": "a2",
+            "role": "assistant",
+            "text": "Une page courte.",
+            "state": "done",
+            "turnId": "t2"
+          }
+        ],
+        "turns": {
+          "t1": "cancelled",
+          "t2": "succeeded",
+          "t3": "succeeded",
+          "t4": "cancelled",
+          "s1": "succeeded"
+        },
+        "archived": false,
+        "cursor": 26
+      }
+    }
+  ],
+  "cleanStarts": [
+    1
+  ]
+}

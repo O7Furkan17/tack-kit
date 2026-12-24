@@ -42,6 +42,8 @@ export interface ChatLabels {
   readonly stopped: string;
   /** Shown after a stopped answer. */
   readonly stoppedMark: string;
+  /** Shown while a stop holds the queued messages (CONTRACT.md §5.1 rule 6). */
+  readonly paused: string;
   /** Names the speaker for screen readers. */
   readonly you: string;
   /** Names the speaker for screen readers. */
@@ -74,6 +76,7 @@ export const defaultChatLabels: ChatLabels = {
   finished: 'Answer finished.',
   stopped: 'Answer stopped.',
   stoppedMark: 'Stopped',
+  paused: 'Paused. Send a message, or choose Send now, to continue.',
   you: 'You',
   assistant: 'Assistant',
   failed: 'The answer failed.',
@@ -150,6 +153,7 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
       />
       {queue.length > 0 && (
         <Queue
+          paused={isPaused(timeline)}
           queue={queue}
           head={sendableHead(timeline, queue)}
           onSendNow={(turnId) => {
@@ -274,12 +278,22 @@ function useAnnouncement(
     const ended = liveOpen.current;
     liveOpen.current = live ? open : undefined;
     if (ended === undefined || ended === open) return;
-    const text = endingText(timeline.turns[ended], words);
+    let text = endingText(timeline.turns[ended], words);
+    if (text !== undefined && isPaused(timeline)) text += ` ${words.paused}`;
     if (text !== undefined) {
       setSaid((before) => ({ text, count: before.count + 1 }));
     }
   }, [open, live, timeline.turns, words]);
   return <span key={said.count}>{said.text}</span>;
+}
+
+// A stop holds the queue: no run is open while turns wait (CONTRACT.md §5.1
+// rule 6). A queued card answer draws no row but holds the queue too.
+function isPaused(timeline: Timeline): boolean {
+  return (
+    timeline.openRunId === undefined &&
+    Object.values(timeline.turns).includes('queued')
+  );
 }
 
 function endingText(
@@ -507,6 +521,7 @@ function Row({
 }
 
 interface QueueProps {
+  readonly paused: boolean;
   readonly queue: readonly PendingItem[];
   /** The one turn that offers send now; it sends the turns before it too. */
   readonly head: string | undefined;
@@ -516,6 +531,7 @@ interface QueueProps {
 }
 
 function Queue({
+  paused,
   queue,
   head,
   onSendNow,
@@ -523,33 +539,36 @@ function Queue({
   words,
 }: QueueProps): ReactNode {
   return (
-    <ol className="tk-queue" aria-label={words.queued}>
-      {queue.map((item) => (
-        <li key={item.turnId} className="tk-queued">
-          <span>{item.text ?? item.label ?? item.intent}</span>
-          {item.turnId === head && (
+    <>
+      {paused && <p className="tk-paused">{words.paused}</p>}
+      <ol className="tk-queue" aria-label={words.queued}>
+        {queue.map((item) => (
+          <li key={item.turnId} className="tk-queued">
+            <span>{item.text ?? item.label ?? item.intent}</span>
+            {item.turnId === head && (
+              <button
+                type="button"
+                aria-label={`${words.sendNow}: ${item.text ?? ''}`}
+                onClick={() => {
+                  onSendNow(item.turnId);
+                }}
+              >
+                {words.sendNow}
+              </button>
+            )}
             <button
               type="button"
-              aria-label={`${words.sendNow}: ${item.text ?? ''}`}
+              aria-label={`${words.cancel}: ${item.text ?? item.label ?? ''}`}
               onClick={() => {
-                onSendNow(item.turnId);
+                onRemove(item.turnId);
               }}
             >
-              {words.sendNow}
+              {words.cancel}
             </button>
-          )}
-          <button
-            type="button"
-            aria-label={`${words.cancel}: ${item.text ?? item.label ?? ''}`}
-            onClick={() => {
-              onRemove(item.turnId);
-            }}
-          >
-            {words.cancel}
-          </button>
-        </li>
-      ))}
-    </ol>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 

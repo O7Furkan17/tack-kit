@@ -1150,7 +1150,9 @@ def test_http_fixture_turns_run_with_the_duration_they_get(path: Path) -> None:
                 value = TurnQueuedValue.model_validate_json(json.dumps(event.value))
                 if value.turn_id == accepted["turnId"]:
                     infos.append(value.info)
-        assert [info.max_seconds for info in infos] == [expected], (
+        # Its RUN_STARTED, when the exchange shows it, repeats its turn_queued info.
+        assert infos, f"{exchange.request.path}: {sent}"
+        assert {info.max_seconds for info in infos} == {expected}, (
             f"{exchange.request.path}: {sent}"
         )
 

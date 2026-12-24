@@ -26,6 +26,7 @@ from tack_kit.contract import (
     OpenCard,
     RunError,
     RunFinished,
+    RunInfo,
     RunStarted,
     TextMessageContent,
     TextMessageEnd,
@@ -38,7 +39,7 @@ from tack_kit.contract import (
     TurnQueuedValue,
     TurnSentNowValue,
 )
-from tack_kit.log.state import CardRow, ConversationState, OpenRun, QueueEntry
+from tack_kit.log.state import CardRow, ConversationState, OpenRun, QueueEntry, Source
 
 RULES: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -50,6 +51,9 @@ RULES: Final[Mapping[str, str]] = MappingProxyType(
         "queue_order": "queued turns start first in, first out, as queued (rule 6)",
         "unannounced_turn": "a user turn accepted behind a run is queued (rule 6)",
         "queue_start": "the next queued turn starts in the terminal append (rule 6)",
+        "paused": "a cancel of the running turn starts no waiting user turn, none "
+        "of them sent; a paused queue starts at its first user turn, and only "
+        "runs of their own are written while it waits (rule 6)",
         "queue": "a turn waits once, and only a waiting text or intent turn is "
         "cancelled (rule 12)",
         "steered": "a run takes queued text turns from the head of the queue "
@@ -165,6 +169,9 @@ class _Append:
         self._tools = list(state.tools)
         self._open_cards = dict(state.open_cards)
         self._queue = list(state.queue)
+        self._paused = state.paused
+        # A cancel in this append paused the queue, so no turn may start.
+        self._paused_here = False
         self._archived = False
         self._changed: dict[str, CardRow] = {}
         self._known = cards
@@ -177,6 +184,7 @@ class _Append:
         self._closed_here = False
         self._cancelled_here = False
         self._archive_dequeued = False
+        self._archive_dequeues = 0
         # Sent turns that must join the run this append started (§7.5).
         self._joining: list[str] = []
         # Rule 17 orders only the items open before the append.
@@ -234,6 +242,7 @@ class _Append:
             tools=tuple(self._tools),
             open_cards=self._open_cards,
             queue=tuple(self._queue),
+            paused=self._paused,
         )
         return Applied(state, self._changed)
 
@@ -252,6 +261,10 @@ class _Append:
         info = event.metadata.tack_kit
         if self._run is not None:
             raise LogViolationError("run_open")
+        if self._paused:
+            self._resume(event.run_id, info.source)
+            self._open(event, info)
+            return
         sent = [entry for entry in self._queue if entry.sent]
         if sent:
             # Sent turns start ahead of everything else, together (§7.5).
@@ -272,6 +285,26 @@ class _Append:
                 raise LogViolationError("queue_order")
         elif isinstance(info, CardSource):
             self._owe_answer(info)
+        self._open(event, info)
+
+    def _resume(self, run_id: str, source: Source) -> None:
+        if self._paused_here:
+            raise LogViolationError("paused")
+        users = [entry for entry in self._queue if entry.source != "server"]
+        if all(entry.turn_id != run_id for entry in self._queue):
+            # A run of its own, which leaves the queue paused (rule 6).
+            if source != "server":
+                raise LogViolationError("unannounced_turn")
+            return
+        sent = [entry for entry in users if entry.sent]
+        first = sent[0] if sent else users[0]
+        if (first.turn_id, first.source) != (run_id, source):
+            raise LogViolationError("paused")
+        self._queue.remove(first)
+        self._joining = [entry.turn_id for entry in sent[1:]]
+        self._paused = False
+
+    def _open(self, event: RunStarted, info: RunInfo) -> None:
         if isinstance(info, TextSource):
             self._owed = (
                 "user_text",
@@ -308,7 +341,18 @@ class _Append:
             if (event.outcome.type == "success") != self._run_started_here:
                 raise LogViolationError("archive_outcome")
         self._run = None
-        if self._queue:
+        users = [entry for entry in self._queue if entry.source != "server"]
+        if self._paused:
+            # A run of its own ended; the queue waits while user turns do.
+            self._paused = bool(users)
+        elif (
+            isinstance(event, RunFinished)
+            and event.outcome.type == "cancelled"
+            and users
+            and not any(entry.sent for entry in users)
+        ):
+            self._paused = self._paused_here = True
+        if self._queue and not self._paused:
             self._owed = ("queue_start", lambda e: isinstance(e, RunStarted))
 
     def _message_start(self, event: TextMessageStart, owed: bool) -> None:
@@ -407,7 +451,8 @@ class _Append:
             # An archive ends a run open before the append, or is its own server run
             # and nothing else.
             if self._run_started_here and (
-                self._count != 2 or self._run.source != "server"
+                self._count != 2 + self._archive_dequeues
+                or self._run.source != "server"
             ):
                 raise LogViolationError("archive_form")
             # Held server runs are dropped without a notice (rule 13).
@@ -427,6 +472,7 @@ class _Append:
             if entry is None or entry != users[0]:
                 raise LogViolationError("archive_dequeue_order")
             self._archive_dequeued = True
+            self._archive_dequeues += 1
         elif entry is None or entry.source == "card":
             raise LogViolationError("queue")
         else:

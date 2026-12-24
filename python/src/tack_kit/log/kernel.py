@@ -4,7 +4,7 @@
 the store commits whole (CONTRACT.md §5.2 to §5.4, §7.4).
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final, Literal
 
@@ -593,6 +593,7 @@ class _Step:
         first: Sequence[ChatEvent] = (),
         stop: bool = True,
         advance: bool = True,
+        pause: bool = False,
     ) -> None:
         # Rule 17 orders the closings; rule 6 starts the next turn here.
         run = self._state.run
@@ -618,18 +619,56 @@ class _Step:
             self._end_turn(turn_id, status)
         if stop:
             self._stop = run.turn_id
-        started = advance and bool(self._state.queue)
+        queue = self._state.queue
+        users = [entry for entry in queue if entry.source != "server"]
+        if pause and users and not any(entry.sent for entry in users):
+            # Stop holds the waiting user turns (rule 6).
+            advance = False
+        started = advance and bool(queue)
         if started:
-            # Sent turns start together, ahead of held server runs (§7.5).
-            sent = [entry for entry in self._state.queue if entry.sent]
-            starts = sent[0] if sent else self._state.queue[0]
-            events += self._begin(self._turn(starts.turn_id))
-            self._joined = []
-            for entry in sent[1:]:
-                joining, joined = self._take(self._turn(entry.turn_id))
-                events += joining
-                self._joined.append(joined)
+            events += self._start_queue(queue, paused=False)
         self._write(events)
+        if started:
+            self._take_lease()
+
+    def _start_queue(
+        self, queue: Sequence[QueueEntry], *, paused: bool
+    ) -> list[ChatEvent]:
+        # Sent turns start together, ahead of held server runs (§7.5); a paused
+        # queue starts at its first user turn (rule 6).
+        sent = [entry for entry in queue if entry.sent]
+        users = [entry for entry in queue if entry.source != "server"]
+        if sent:
+            starts = sent[0]
+        elif paused:
+            starts = users[0]
+        else:
+            starts = queue[0]
+        events = self._begin(self._turn(starts.turn_id))
+        self._joined = []
+        for entry in sent[1:]:
+            joining, joined = self._take(self._turn(entry.turn_id))
+            events += joining
+            self._joined.append(joined)
+        return events
+
+    def _own_run(self, events: Sequence[ChatEvent], removed: Collection[str]) -> None:
+        # Inside the open run, or a server run of its own while paused (rule 6).
+        if self._state.run is not None:
+            self._write(events)
+            return
+        # It has no handler and no lease (rule 11).
+        info = ServerSource(max_seconds=self._settings.turn_seconds_default)
+        row = TurnRow(self._ids(), info, "succeeded")
+        self._turns[row.turn_id] = row
+        finished = self._run_finished(row.turn_id, "success")
+        own = [self._run_started(row), *events, finished]
+        left = [e for e in self._state.queue if e.turn_id not in removed]
+        # Once no user turn waits, the next held server run starts (rule 6).
+        started = bool(left) and all(e.source == "server" for e in left)
+        if started:
+            own += self._start_queue(left, paused=False)
+        self._write(own)
         if started:
             self._take_lease()
 
@@ -714,13 +753,17 @@ class _Step:
             args=cmd.args,
             page_context=cmd.page_context,
         )
-        if self._state.run is None:
+        if self._state.run is None and not self._state.paused:
             self._write([*self._begin(row), *answer])
             self._take_lease()
         else:
+            paused = self._state.paused
+            resume = self._start_queue(self._state.queue, paused=True) if paused else []
             self._turns[row.turn_id] = row
             queued = TurnQueuedValue(turn_id=row.turn_id, info=info, text=cmd.text)
-            self._write([self._custom(TURN_QUEUED, queued), *answer])
+            self._write([*resume, self._custom(TURN_QUEUED, queued), *answer])
+            if resume:
+                self._take_lease()
         self._last_active = self._ts
         return Accepted(row.turn_id, self._turns[row.turn_id].status)
 
@@ -894,7 +937,7 @@ class _Step:
         if row.status == "queued":
             dequeued = TurnDequeuedValue(turn_id=row.turn_id, reason="cancelled")
             self._end_turn(row.turn_id, "cancelled")
-            self._write([self._custom(TURN_DEQUEUED, dequeued)])
+            self._own_run([self._custom(TURN_DEQUEUED, dequeued)], {row.turn_id})
             self._recover()
             return Cancelled("cancelled")
         run = self._state.run
@@ -905,7 +948,9 @@ class _Step:
         if row.turn_id in run.steered and run.source == "server":
             self._recover()
             return Refused("turn_not_cancellable")
-        self._end_run([self._run_finished(run.turn_id, "cancelled")], "cancelled")
+        self._end_run(
+            [self._run_finished(run.turn_id, "cancelled")], "cancelled", pause=True
+        )
         return Cancelled("cancelled")
 
     def send_now(self, cmd: SendNow) -> Outcome:
@@ -927,7 +972,17 @@ class _Step:
             self._recover()
             return Refused("turn_not_sendable")
         run = self._state.run
-        assert run is not None
+        if run is None:
+            # A paused queue: the sent turns start at once, with no notice (rule 6).
+            assert self._state.paused
+            names = {e.turn_id for e in users}
+            marked = tuple(
+                replace(e, sent=True) if e.turn_id in names else e for e in queue
+            )
+            self._state = self._before = replace(self._state, queue=marked)
+            self._write(self._start_queue(marked, paused=True))
+            self._take_lease()
+            return SentNow(self._turn(row.turn_id).status)
         # The handler stops at a held server run, so none may sit among them (§5.2).
         steers = cmd.steers and all(e.source == "text" for e in queue[: at + 1])
         if not queue[at].sent:
@@ -952,14 +1007,6 @@ class _Step:
             return Done()
         notice = Custom(timestamp=self._ts, name=CONVERSATION_ARCHIVED, value={})
         run = self._state.run
-        if run is None:
-            # The archive's own run has no handler and no lease (rule 11).
-            info = ServerSource(max_seconds=self._settings.turn_seconds_default)
-            row = TurnRow(self._ids(), info, "succeeded")
-            self._turns[row.turn_id] = row
-            finished = self._run_finished(row.turn_id, "success")
-            self._write([self._run_started(row), notice, finished])
-            return Done()
         dequeues: list[ChatEvent] = []
         for entry in self._state.queue:
             if entry.source == "server":
@@ -969,6 +1016,10 @@ class _Step:
             self._end_turn(entry.turn_id, "cancelled")
             dequeued = TurnDequeuedValue(turn_id=entry.turn_id, reason="archived")
             dequeues.append(self._custom(TURN_DEQUEUED, dequeued))
+        if run is None:
+            # Waiting turns are a paused queue's (rule 13).
+            self._own_run([*dequeues, notice], {e.turn_id for e in self._state.queue})
+            return Done()
         self._end_run(
             [notice, self._run_finished(run.turn_id, "cancelled")],
             "cancelled",
@@ -1013,11 +1064,11 @@ class _Step:
         row = TurnRow(
             self._ids(), info, "queued", args=cmd.args, job=cmd.job, key=cmd.key
         )
-        if self._state.run is None:
+        if self._state.run is None and not self._state.paused:
             self._write(self._begin(row))
             self._take_lease()
         else:
-            # A held run waits without a record (rule 8).
+            # A held run waits without a record, also behind a paused queue (rule 8).
             self._turns[row.turn_id] = row
             entry = QueueEntry(row.turn_id, "server")
             self._state = replace(self._state, queue=(*self._state.queue, entry))

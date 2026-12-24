@@ -681,7 +681,8 @@ below and against each rule a log shows on its own (§10).
      MUST see every committed append: read the primary, or wait for the
      replica to catch up.
 3. **Atomic appends.** Records written together are committed together: an
-   acceptance (§5.2); a terminal event plus the next turn's start (rule 6); an
+   acceptance (§5.2); a terminal event plus the next turn's start (rule 6); a
+   paused queue's start plus the request that starts it (rule 6); an
    expiry plus a new card (rule 20); a cancel or an archive, with any recovery
    it carries (rules 11–13); a send now, with the cancel, the start of the
    turns it sends and any recovery it carries (§7.5); a tool call's
@@ -696,11 +697,26 @@ below and against each rule a log shows on its own (§10).
 6. **Queue.** A turn accepted while a run is open is **queued**, first in,
    first out, per conversation. When a run closes and the queue is not empty,
    the next turn's `RUN_STARTED` and its input records are written **in the
-   same append** as the terminal event. Therefore _queue not empty ⇒ a run is
-   open_. A run's handler may take the text turns at the head of the queue
-   into its own run (§5.2). Turns sent now (§7.5) start together: the first
-   of them starts, and the others join its run in the same append, ahead of
-   every held server run.
+   same append** as the terminal event, unless the run closes by a cancel
+   that pauses the queue (below). A run's handler may take the text turns at
+   the head of the queue into its own run (§5.2). Turns sent now (§7.5) start
+   together: the first of them starts, and the others join its run in the
+   same append, ahead of every held server run.
+   - **Paused queue.** A cancel of the running turn (rule 12) that leaves user
+     turns waiting, none of them sent (§7.5), starts no turn: the queue is
+     **paused**. Therefore _queue not empty ⇒ a run is open, or the queue is
+     paused_.
+   - A paused queue starts again only at a user's request, in one append that
+     starts its first user turn, ahead of every held server run: an accepted
+     user turn writes that start, then its own records as for a run that is
+     open (§5.2); a send now starts the sent turns together (§7.5).
+   - While the queue is paused, a cancel of a queued turn and an archive write
+     their records in a server-initiated run of their own (rules 12, 13), and
+     a server-initiated run the server starts is held (rule 8). Once no user
+     turn waits, the queue is no longer paused, and the next held server run
+     starts in the same append.
+   - A client shows that the queue is paused and how to start it again. A
+     reader sees it as no open run while a turn's status is `queued`.
 7. **Exactly one terminal event per started turn.** Every turn that started
    ends with exactly one `RUN_FINISHED` or `RUN_ERROR`; nothing of that turn is
    appended afterwards.
@@ -788,6 +804,9 @@ answers**, so the `turnId` in the response is always in the log.
   is steered.
 - A card's `answered` snapshot is **always** written at acceptance, so every
   tab sees the answer at once and a second answer is checked against the log.
+- While the queue is paused (§5.1 rule 6), the "No run open" column does not
+  apply: the append starts the paused queue, then accepts the turn as for a
+  run that is open.
 - An acceptance append MAY land between an assistant message's `START` and
   `END` (grammar above). The server never delays acceptance to wait for a
   message boundary.
@@ -859,8 +878,9 @@ handlers do; nothing on the wire says so before it happens.
     - Whoever writes a `RUN_STARTED` takes that run's lease and MUST dispatch
       its handler. If the lease lapses before the handler starts, the normal
       `turn_lost` path applies. The archive run written while no run is open
-      (rule 13) is the exception: its `RUN_STARTED` and terminal event share
-      one append, so it has no handler and takes no lease.
+      (rule 13) and the run of a cancel while the queue is paused (rule 12)
+      are the exceptions: their `RUN_STARTED` and terminal event share one
+      append, so they have no handler and take no lease.
     - Recovery runs at least once per TTL, and on every request that touches
       the conversation: one that passes the conversation's lookup (§7.0
       step 8). Except for a cancel, a send now, an archive or a withdrawal
@@ -944,14 +964,19 @@ that run's status.
       `answered` in the log and cannot be revoked.
     - **Queued text or intent turn.** The route writes
       `turn_dequeued{reason:"cancelled"}` inside the open run. The turn never
-      runs.
+      runs. While the queue is paused (rule 6), no run is open, so the append
+      is a server-initiated run of its own: `RUN_STARTED{source:"server"}`, the
+      notice and `RUN_FINISHED{success}`, then the next held server run's
+      `RUN_STARTED` when no user turn waits any more.
     - **Steered turn** (§5.2) whose run is open. The cancel is a cancel of
       that run: refused with `409 turn_not_cancellable` when the run is
       server-initiated, otherwise as for a running turn below. The route
       returns the steered turn's status, which is then `cancelled`.
     - **Running turn.** The route writes one append, committed before it
-      answers: the closing records of every open item (rule 17),
-      `RUN_FINISHED{cancelled}` and the next queued `RUN_STARTED`. This holds
+      answers: the closing records of every open item (rule 17) and
+      `RUN_FINISHED{cancelled}`. When user turns wait and none of them is sent
+      (§7.5), nothing follows and the queue is paused (rule 6); otherwise the
+      append ends with the next queued `RUN_STARTED`. This holds
       even when the turn's lease has lapsed or its deadline has passed: the
       cancel ends the run, and recovery writes no `RUN_ERROR` for it
       (rule 11). The server then stops the handler; fencing (rule 7) refuses
@@ -967,8 +992,10 @@ that run's status.
       open items; (3) `CUSTOM tack-kit.conversation_archived {}`;
       (4) `RUN_FINISHED{cancelled}`. The server stops the running turn's
       handler (rule 9). Held server runs are dropped without a notice.
-    - **If no run is open:** `RUN_STARTED{source:"server"}`,
-      `CUSTOM tack-kit.conversation_archived {}`, `RUN_FINISHED{success}`.
+    - **If no run is open:** `RUN_STARTED{source:"server"}`, while the queue
+      is paused `turn_dequeued{reason:"archived"}` for every queued turn,
+      oldest first, then `CUSTOM tack-kit.conversation_archived {}` and
+      `RUN_FINISHED{success}`. Held server runs are dropped without a notice.
     - The conversation is then marked archived; nothing is appended afterwards.
       A second archive writes nothing.
     - A card answer dequeued by archive was never processed. Its card stays
@@ -1571,8 +1598,10 @@ offers send now on the last of the text turns at the head of the queue.
   `409 turn_not_sendable`, and nothing is written. Held server runs ahead of
   it do not count: they have no record (§5.1 rule 8) and wait behind the
   turns sent now.
-- The request writes `tack-kit.turn_sent_now{turnId}` inside the open run,
-  as the first record of its append (§4.2). The turns it names are **sent**
+- While the queue is paused (§5.1 rule 6), the sent turns start together at
+  once, ahead of every held server run, and no notice is written.
+- Otherwise the request writes `tack-kit.turn_sent_now{turnId}` inside the
+  open run, as the first record of its append (§4.2). The turns it names are **sent**
   until they start, join a run or are dequeued. Then:
   - **The open run's handler steers, and no held server run waits among the
     sent turns.** The server asks that handler to take them as soon as it can,

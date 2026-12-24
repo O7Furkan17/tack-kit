@@ -1,0 +1,26 @@
+{"seq":1,"event":{"type":"RUN_STARTED","timestamp":1764000000100,"threadId":"c1","runId":"t1","metadata":{"tack-kit":{"source":"text","clientTurnId":"k1","maxSeconds":600}}}}
+{"seq":2,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000000100,"messageId":"u1","role":"user"}}
+{"seq":3,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000000100,"messageId":"u1","delta":"Summarize this page."}}
+{"seq":4,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000000100,"messageId":"u1"}}
+{"seq":5,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000000200,"messageId":"a1","role":"assistant"}}
+{"seq":6,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000000300,"messageId":"a1","delta":"This page "}}
+{"seq":7,"event":{"type":"CUSTOM","timestamp":1764000000400,"name":"tack-kit.turn_queued","value":{"turnId":"t2","info":{"source":"text","clientTurnId":"k2","maxSeconds":600},"text":"Shorter, please."}}}
+{"seq":8,"event":{"type":"CUSTOM","timestamp":1764000000500,"name":"tack-kit.turn_queued","value":{"turnId":"t3","info":{"source":"text","clientTurnId":"k3","maxSeconds":600},"text":"And in French."}}}
+{"seq":9,"event":{"type":"CUSTOM","timestamp":1764000000600,"name":"tack-kit.turn_queued","value":{"turnId":"t4","info":{"source":"text","clientTurnId":"k4","maxSeconds":600},"text":"Add a title."}}}
+{"seq":10,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000000700,"messageId":"a1"}}
+{"seq":11,"event":{"type":"RUN_FINISHED","timestamp":1764000000700,"threadId":"c1","runId":"t1","outcome":{"type":"cancelled"}}}
+{"seq":12,"event":{"type":"RUN_STARTED","timestamp":1764000000800,"threadId":"c1","runId":"s1","metadata":{"tack-kit":{"source":"server","maxSeconds":600}}}}
+{"seq":13,"event":{"type":"CUSTOM","timestamp":1764000000800,"name":"tack-kit.turn_dequeued","value":{"turnId":"t4","reason":"cancelled"}}}
+{"seq":14,"event":{"type":"RUN_FINISHED","timestamp":1764000000800,"threadId":"c1","runId":"s1","outcome":{"type":"success"}}}
+{"seq":15,"event":{"type":"RUN_STARTED","timestamp":1764000000900,"threadId":"c1","runId":"t2","metadata":{"tack-kit":{"source":"text","clientTurnId":"k2","maxSeconds":600}}}}
+{"seq":16,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000000900,"messageId":"u2","role":"user"}}
+{"seq":17,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000000900,"messageId":"u2","delta":"Shorter, please."}}
+{"seq":18,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000000900,"messageId":"u2"}}
+{"seq":19,"event":{"type":"CUSTOM","timestamp":1764000000900,"name":"tack-kit.turn_dequeued","value":{"turnId":"t3","reason":"steered","messageId":"u3"}}}
+{"seq":20,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000000900,"messageId":"u3","role":"user"}}
+{"seq":21,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000000900,"messageId":"u3","delta":"And in French."}}
+{"seq":22,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000000900,"messageId":"u3"}}
+{"seq":23,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000001000,"messageId":"a2","role":"assistant"}}
+{"seq":24,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000001100,"messageId":"a2","delta":"Une page courte."}}
+{"seq":25,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000001200,"messageId":"a2"}}
+{"seq":26,"event":{"type":"RUN_FINISHED","timestamp":1764000001300,"threadId":"c1","runId":"t2","outcome":{"type":"success"}}}

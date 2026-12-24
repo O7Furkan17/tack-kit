@@ -1,5 +1,5 @@
 {
-  "description": "Cancel checks an ended turn first, whatever its source, then refuses a queued card answer or a running server run with turn_not_cancellable, then dequeues a queued text or intent turn, then ends a running turn itself before it answers, so the response reads cancelled.",
+  "description": "Cancel checks an ended turn first, whatever its source, then refuses a queued card answer or a running server run with turn_not_cancellable, then dequeues a queued text or intent turn, then ends a running turn itself before it answers, so the response reads cancelled. The queued card answer then waits in a paused queue.",
   "rules": [
     "§5.4 rule 12",
     "§7.5",
@@ -712,27 +712,31 @@
                   "type": "cancelled"
                 }
               }
-            },
-            {
-              "seq": 16,
-              "event": {
-                "type": "RUN_STARTED",
-                "timestamp": 1764000060200,
-                "threadId": "c2",
-                "runId": "t3",
-                "metadata": {
-                  "tack-kit": {
-                    "source": "card",
-                    "clientTurnId": "k3",
-                    "cardId": "card1",
-                    "action": "yes",
-                    "maxSeconds": 600
-                  }
-                }
-              }
             }
           ]
         ]
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "POST",
+          "path": "/conversations/c2/turns/t3/cancel",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0",
+            "Content-Type": "application/json"
+          },
+          "body": {}
+        },
+        "response": {
+          "status": 409,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "error": "turn_not_cancellable"
+        },
+        "appended": []
       }
     },
     {

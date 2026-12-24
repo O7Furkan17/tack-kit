@@ -1,0 +1,37 @@
+{
+  "checkpoints": [
+    {
+      "afterSeq": 12,
+      "timeline": {
+        "items": [
+          {
+            "kind": "message",
+            "id": "u1",
+            "role": "user",
+            "text": "Summarize this page.",
+            "state": "done",
+            "turnId": "t1"
+          },
+          {
+            "kind": "message",
+            "id": "a1",
+            "role": "assistant",
+            "text": "",
+            "state": "done",
+            "turnId": "t1"
+          }
+        ],
+        "turns": {
+          "t1": "cancelled",
+          "t2": "cancelled",
+          "s1": "succeeded"
+        },
+        "archived": true,
+        "cursor": 12
+      }
+    }
+  ],
+  "cleanStarts": [
+    1
+  ]
+}

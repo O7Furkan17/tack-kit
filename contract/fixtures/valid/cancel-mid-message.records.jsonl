@@ -10,11 +10,20 @@
 {"seq":10,"event":{"type":"TOOL_CALL_RESULT","timestamp":1764000000600,"messageId":"r1","toolCallId":"x1","content":""}}
 {"seq":11,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000000600,"messageId":"a1"}}
 {"seq":12,"event":{"type":"RUN_FINISHED","timestamp":1764000000600,"threadId":"c1","runId":"t1","outcome":{"type":"cancelled"}}}
-{"seq":13,"event":{"type":"RUN_STARTED","timestamp":1764000000600,"threadId":"c1","runId":"t2","metadata":{"tack-kit":{"source":"text","clientTurnId":"k2","maxSeconds":600}}}}
-{"seq":14,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000000600,"messageId":"u2","role":"user"}}
-{"seq":15,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000000600,"messageId":"u2","delta":"Stop, just give me the title."}}
-{"seq":16,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000000600,"messageId":"u2"}}
-{"seq":17,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000000700,"messageId":"a2","role":"assistant"}}
-{"seq":18,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000000800,"messageId":"a2","delta":"The title is “Getting started”."}}
-{"seq":19,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000000900,"messageId":"a2"}}
-{"seq":20,"event":{"type":"RUN_FINISHED","timestamp":1764000001000,"threadId":"c1","runId":"t2","outcome":{"type":"success"}}}
+{"seq":13,"event":{"type":"RUN_STARTED","timestamp":1764000000700,"threadId":"c1","runId":"t2","metadata":{"tack-kit":{"source":"text","clientTurnId":"k2","maxSeconds":600}}}}
+{"seq":14,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000000700,"messageId":"u2","role":"user"}}
+{"seq":15,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000000700,"messageId":"u2","delta":"Stop, just give me the title."}}
+{"seq":16,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000000700,"messageId":"u2"}}
+{"seq":17,"event":{"type":"CUSTOM","timestamp":1764000000700,"name":"tack-kit.turn_queued","value":{"turnId":"t3","info":{"source":"text","clientTurnId":"k3","maxSeconds":600},"text":"Then the first heading."}}}
+{"seq":18,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000000800,"messageId":"a2","role":"assistant"}}
+{"seq":19,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000000900,"messageId":"a2","delta":"The title is “Getting started”."}}
+{"seq":20,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000001000,"messageId":"a2"}}
+{"seq":21,"event":{"type":"RUN_FINISHED","timestamp":1764000001100,"threadId":"c1","runId":"t2","outcome":{"type":"success"}}}
+{"seq":22,"event":{"type":"RUN_STARTED","timestamp":1764000001100,"threadId":"c1","runId":"t3","metadata":{"tack-kit":{"source":"text","clientTurnId":"k3","maxSeconds":600}}}}
+{"seq":23,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000001100,"messageId":"u3","role":"user"}}
+{"seq":24,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000001100,"messageId":"u3","delta":"Then the first heading."}}
+{"seq":25,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000001100,"messageId":"u3"}}
+{"seq":26,"event":{"type":"TEXT_MESSAGE_START","timestamp":1764000001200,"messageId":"a3","role":"assistant"}}
+{"seq":27,"event":{"type":"TEXT_MESSAGE_CONTENT","timestamp":1764000001300,"messageId":"a3","delta":"The first heading is “Install”."}}
+{"seq":28,"event":{"type":"TEXT_MESSAGE_END","timestamp":1764000001400,"messageId":"a3"}}
+{"seq":29,"event":{"type":"RUN_FINISHED","timestamp":1764000001500,"threadId":"c1","runId":"t3","outcome":{"type":"success"}}}

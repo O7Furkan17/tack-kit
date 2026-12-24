@@ -168,6 +168,15 @@ def _set(index: int, **fields: Any) -> _Edit:
     return edit
 
 
+def _join_append(into: int, *indexes: int) -> _Edit:
+    # The records join the append of record `into`.
+    def edit(log: _Log) -> None:
+        for index in indexes:
+            _event(log, index)["timestamp"] = _event(log, into)["timestamp"]
+
+    return edit
+
+
 def _swap(first: int, second: int) -> _Edit:
     def edit(log: _Log) -> None:
         log[first], log[second] = log[second], log[first]
@@ -494,6 +503,21 @@ _BROKEN = {
         "steer-mid-run",
         _delete(10, 11, 12, 13),
         "steered",
+    ),
+    "a cancel that starts a waiting user turn": (
+        "cancel-mid-message",
+        _join_append(11, 12, 13, 14, 15),
+        "paused",
+    ),
+    "a paused queue that starts its second user turn": (
+        "paused-queue-remove-and-send-now",
+        _set(14, runId="t3"),
+        "paused",
+    ),
+    "a turn never queued that starts while the queue is paused": (
+        "cancel-mid-message",
+        _set(12, runId="t9"),
+        "unannounced_turn",
     ),
     "an archive that does not end its run": (
         "archive-while-idle",

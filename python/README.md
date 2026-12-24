@@ -46,6 +46,13 @@ For OpenAI itself, pass an OpenAI model name, leave out `base_url` and set
 `OPENAI_API_KEY`. To try the
 server without a model, use `FakeModel()` from `tack_kit.adapters`.
 
+Claude and Gemini have adapters of their own, each in its extra:
+
+| Adapter                               | Install                             | Credentials                              |
+| ------------------------------------- | ----------------------------------- | ---------------------------------------- |
+| `ClaudeChat("claude-opus-5-6")`       | `pip install "tack-kit[anthropic]"` | `ANTHROPIC_API_KEY`, or `ant auth login` |
+| `GeminiChat("gemini-3.5-flash-lite")` | `pip install "tack-kit[gemini]"`    | `GEMINI_API_KEY` or `GOOGLE_API_KEY`     |
+
 ## License
 
 [MIT](https://github.com/O7Furkan17/tack-kit/blob/main/LICENSE)

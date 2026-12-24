@@ -20,8 +20,8 @@ writes what makes it different: its prompts, its tools and its UI cards.
 tack-kit is in early development. The wire contract (`contract/`),
 `@tack-kit/core` and `@tack-kit/client` are written and tested. The Python
 package serves the HTTP routes and the event stream, keeps conversations in
-memory and answers with a model through OpenAI-compatible servers, local ones
-included. `@tack-kit/react` comes next. Python releases are early alphas.
+memory and answers with a model through OpenAI-compatible servers (local ones
+included), Claude or Gemini. `@tack-kit/react` comes next. Python releases are early alphas.
 Nothing is on npm yet.
 
 ## Contributing

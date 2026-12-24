@@ -11,6 +11,8 @@ import {
   type TurnAccepted,
   type CancelResult,
   type SendNowResult,
+  type TailPage,
+  TimelineBuilder,
   type UnknownEvent,
   createTimelineStore,
   decodeEvent,
@@ -105,6 +107,12 @@ export interface SessionOptions {
   readonly random?: () => number;
   /** Creates a `clientTurnId`. Defaults to 32 random hex digits. */
   readonly createId?: () => string;
+  /**
+   * How many runs to read first, from the end of the log; earlier ones come
+   * with {@link ConversationSession.loadEarlier} (CONTRACT.md §7.6). Defaults
+   * to 20. `Infinity` reads the whole log.
+   */
+  readonly initialTurns?: number;
 }
 
 /** What goes with a turn besides its content. */
@@ -187,6 +195,12 @@ export interface ConversationSession {
   /** Cancels a turn. {@link ConversationSession.close} does not abort it. */
   cancelTurn(turnId: string): Promise<CancelResult>;
   /**
+   * Reads the turns before the first one the timeline holds and puts them in
+   * front (CONTRACT.md §8.6). Does nothing while `timeline.after` is 0. Their
+   * app events do not go to `onEvent`.
+   */
+  loadEarlier(): Promise<void>;
+  /**
    * Sends the queued text turn `turnId` and every queued text turn before it
    * now, together (CONTRACT.md §7.5).
    */
@@ -204,6 +218,7 @@ const RECONNECT_DELAYS_MS = [1000, 3000, 10_000] as const;
 const RATE_LIMIT_DELAY_MS = 10_000;
 const JITTER = 0.2;
 const EVENTS_PAGE_MAX = 500;
+const DEFAULT_INITIAL_TURNS = 20;
 const POST_RETRY_DELAYS_MS = [1000, 3000] as const;
 const POST_WAIT_MAX_MS = 10_000;
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -259,6 +274,9 @@ class Session implements ConversationSession {
   };
 
   private loop: AbortController | undefined;
+  private loadingEarlier: Promise<void> | undefined;
+  /** Counts resets, so that a piece read before one is dropped. */
+  private resets = 0;
   private cursor = 0;
   /** The replay boundary of CONTRACT.md §8.6; undefined until captured. */
   private boundary: number | undefined;
@@ -661,6 +679,89 @@ class Session implements ConversationSession {
     return undefined;
   }
 
+  async loadEarlier(): Promise<void> {
+    this.loadingEarlier ??= this.readEarlier().finally(() => {
+      this.loadingEarlier = undefined;
+    });
+    return this.loadingEarlier;
+  }
+
+  private async readEarlier(): Promise<void> {
+    const loop = this.loop;
+    const resets = this.resets;
+    const before = this.store.getSnapshot().after + 1;
+    if (before === 1 || loop === undefined) return;
+    const signal = loop.signal;
+    const page = await this.readTail(signal, before);
+    // A reset meanwhile, or a close, makes the piece belong to another log.
+    if (this.loop !== loop || isAborted(signal) || this.resets !== resets) {
+      return;
+    }
+    const builder = new TimelineBuilder({ after: page.from - 1 });
+    for (const record of page.events) builder.apply(record);
+    this.store.prepend(builder.snapshot());
+  }
+
+  /**
+   * Reads the tail below `before`, with every page it needs, so that it can
+   * be applied at once.
+   */
+  private async readTail(
+    signal: AbortSignal,
+    before?: number,
+  ): Promise<TailPage> {
+    const limit = this.client.limits?.eventsPageMax ?? EVENTS_PAGE_MAX;
+    const first = await bounded(signal, (limited) =>
+      this.client.getTail(
+        this.conversationId,
+        {
+          turns: this.options.initialTurns ?? DEFAULT_INITIAL_TURNS,
+          ...(before === undefined ? {} : { before }),
+          limit,
+        },
+        limited,
+      ),
+    );
+    const events = [...first.events];
+    const end = before ?? first.lastSeq + 1;
+    let more = first.hasMore;
+    while (more) {
+      const after = first.from - 1 + events.length;
+      const page = await bounded(signal, (limited) =>
+        this.client.getEvents(
+          this.conversationId,
+          { after, before: end, limit },
+          limited,
+        ),
+      );
+      if (page.events.length === 0) {
+        throw clientError('network', 'An events page did not move the cursor.');
+      }
+      events.push(...page.events);
+      more = page.hasMore;
+    }
+    return { ...first, events, hasMore: false };
+  }
+
+  private async startFromTail(signal: AbortSignal): Promise<void> {
+    const page = await this.readTail(signal);
+    if (isAborted(signal)) return;
+    if (this.boundary === undefined) {
+      this.boundary = page.lastSeq;
+      this.setState({ replayedTo: this.boundary });
+    }
+    if (page.archived) {
+      this.finalSeq = page.lastSeq;
+      if (!this.state.archived) this.setState({ archived: true });
+    }
+    this.store.reset({ after: page.from - 1 });
+    for (const record of page.events as readonly unknown[]) {
+      signal.throwIfAborted();
+      const raw = isObject(record) ? record.event : undefined;
+      if (this.take(decodeRecord(record), raw) === 'gap') break;
+    }
+  }
+
   private async run(signal: AbortSignal): Promise<void> {
     let failures = 0;
     let wasReset = false;
@@ -670,7 +771,13 @@ class Session implements ConversationSession {
       // Only a poll wait may be cut short, never a reconnect delay (§8.7).
       let polling = false;
       try {
-        if (this.boundary === undefined) {
+        if (
+          this.cursor === 0 &&
+          (this.options.initialTurns ?? DEFAULT_INITIAL_TURNS) !== Infinity
+        ) {
+          await this.startFromTail(signal);
+          if (isAborted(signal)) return;
+        } else if (this.boundary === undefined) {
           const conversation = await bounded(signal, (limited) =>
             this.client.getConversation(this.conversationId, limited),
           );
@@ -753,6 +860,7 @@ class Session implements ConversationSession {
    * (CONTRACT.md §8.6).
    */
   private reset(): void {
+    this.resets += 1;
     this.cursor = 0;
     this.boundary = undefined;
     this.finalSeq = undefined;

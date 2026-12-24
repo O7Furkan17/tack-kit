@@ -111,6 +111,8 @@ function open(
     },
     onError: (error) => errors.push(error),
     onEvent: (event) => events.push(event),
+    // Most tests follow the whole log; the tail has its own tests.
+    initialTurns: Infinity,
     ...options,
   });
 }
@@ -2288,4 +2290,144 @@ describe('small state rules', () => {
       expect(session.getState().answeringCards).toStrictEqual([]);
     },
   );
+});
+
+describe('a session that starts from the tail', () => {
+  // Run starts at 1, 11 and 19, all of them clean starts (CONTRACT.md §7.6).
+  const records = log('send-now-ahead-of-server-run');
+  const TAIL = '/conversations/c1/tail';
+  const tail = (
+    from: number,
+    events: readonly LogRecord[],
+    over: { hasMore?: boolean; lastSeq?: number; archived?: boolean } = {},
+  ): Response =>
+    json(200, {
+      from,
+      events,
+      hasMore: false,
+      lastSeq: records.length,
+      archived: false,
+      ...over,
+    });
+
+  it('reads the last turns, then follows the log from them', async () => {
+    const session = open({ initialTurns: 20 }, 'c1');
+    session.start();
+    await settle();
+    server
+      .take('GET', `${TAIL}?turns=20&limit=500`)
+      .respond(tail(11, records.slice(10)));
+    await settle();
+
+    const timeline = session.timeline.getSnapshot();
+    expect(timeline.after).toBe(10);
+    expect(timeline.cursor).toBe(21);
+    expect(
+      timeline.items.map((item) => item.kind === 'message' && item.id),
+    ).toStrictEqual(['u2', 'a2']);
+    expect(session.getState().replayedTo).toBe(21);
+    expect(server.pending).toStrictEqual([`${STREAM}?after=21`]);
+    session.close();
+  });
+
+  it('reads the rest of a full tail page before it shows any of it', async () => {
+    const session = open({ initialTurns: 2 }, 'c1');
+    const published: number[] = [];
+    session.timeline.subscribe(() => {
+      published.push(session.timeline.getSnapshot().cursor);
+    });
+    session.start();
+    await settle();
+    server
+      .take('GET', `${TAIL}?turns=2&limit=500`)
+      .respond(tail(11, records.slice(10, 13), { hasMore: true }));
+    await settle();
+    expect(session.timeline.getSnapshot().cursor).toBe(0);
+    server
+      .take('GET', `${EVENTS}?after=13&before=22&limit=500`)
+      .respond(page(records.slice(13), { lastSeq: 21 }));
+    await settle();
+
+    // Only the empty start of the reset shows before the whole tail.
+    expect(published).toStrictEqual([10, 21]);
+    expect(server.pending).toStrictEqual([`${STREAM}?after=21`]);
+    session.close();
+  });
+
+  it('puts the earlier turns in front, as a reader of the whole log draws them', async () => {
+    const session = open({ initialTurns: 1 }, 'c1');
+    session.start();
+    await settle();
+    server
+      .take('GET', `${TAIL}?turns=1&limit=500`)
+      .respond(tail(19, records.slice(18)));
+    await settle();
+    expect(events).toHaveLength(1);
+    const stream = server.take('GET', `${STREAM}?after=21`).stream();
+
+    const first = session.loadEarlier();
+    const again = session.loadEarlier();
+    await settle();
+    server
+      .take('GET', `${TAIL}?turns=1&before=19&limit=500`)
+      .respond(tail(11, records.slice(10, 18)));
+    await settle();
+    expect(session.timeline.getSnapshot().after).toBe(10);
+    void session.loadEarlier();
+    await settle();
+    server
+      .take('GET', `${TAIL}?turns=1&before=11&limit=500`)
+      .respond(tail(1, records.slice(0, 10)));
+    await Promise.all([first, again]);
+    await settle();
+
+    expect(view(session.timeline.getSnapshot())).toStrictEqual(
+      expectedTimeline('send-now-ahead-of-server-run'),
+    );
+    expect(session.timeline.getSnapshot().after).toBe(0);
+    // The app saw the tail's event; earlier records are not passed again.
+    expect(events).toHaveLength(1);
+    await session.loadEarlier();
+    expect(server.pending).toStrictEqual([]);
+    stream.close();
+    session.close();
+  });
+
+  it('drops an earlier piece that a reset made stale', async () => {
+    const session = open({ initialTurns: 1 }, 'c1');
+    session.start();
+    await settle();
+    server
+      .take('GET', `${TAIL}?turns=1&limit=500`)
+      .respond(tail(19, records.slice(18)));
+    await settle();
+    const opening = server.take('GET', `${STREAM}?after=21`);
+    const earlier = session.loadEarlier();
+    await settle();
+    const piece = server.take('GET', `${TAIL}?turns=1&before=19&limit=500`);
+    opening.respond(json(409, { code: 'cursor_ahead', message: 'Ahead.' }));
+    await settle();
+    server
+      .take('GET', `${TAIL}?turns=1&limit=500`)
+      .respond(tail(19, records.slice(18)));
+    await settle();
+    piece.respond(tail(11, records.slice(10, 18)));
+    await earlier;
+
+    expect(session.timeline.getSnapshot().after).toBe(18);
+    session.close();
+  });
+
+  it('reads the tail with polling too', async () => {
+    const session = open({ initialTurns: 1, transport: 'poll' }, 'c1');
+    session.start();
+    await settle();
+    server
+      .take('GET', `${TAIL}?turns=1&limit=500`)
+      .respond(tail(19, records.slice(18)));
+    await settle();
+
+    expect(server.pending).toStrictEqual([`${EVENTS}?after=21&limit=500`]);
+    session.close();
+  });
 });

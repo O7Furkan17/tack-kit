@@ -92,12 +92,18 @@ describe('requests', () => {
     void client.answerCard('c-1', 'm_2', { clientTurnId: 'k1', action: 'ok' });
     void client.listConversations({ scope: 'page:42', archived: true });
     void client.getEvents('c1', { after: 7 });
+    void client.getEvents('c1', { after: 7, before: 12 });
+    void client.getTail('c1');
+    void client.getTail('c1', { turns: 3, before: 40, limit: 50 });
     await settle();
 
     expect(server.pending).toStrictEqual([
       '/conversations/c-1/cards/m_2/answer',
       '/conversations?scope=page%3A42&archived=true',
       '/conversations/c1/events?after=7',
+      '/conversations/c1/events?after=7&before=12',
+      '/conversations/c1/tail',
+      '/conversations/c1/tail?turns=3&before=40&limit=50',
     ]);
     expect(
       server.take('POST', server.pending[0] ?? '').headers.has('Authorization'),
@@ -123,6 +129,7 @@ describe('requests', () => {
         client.cancelTurn(id, 't1'),
         client.sendNow(id, 't1'),
         client.getEvents(id),
+        client.getTail(id),
         client.openStream(id, 0),
       ]) {
         expect(await rejection(refused)).toMatchObject({
@@ -866,7 +873,7 @@ describe('page limits', () => {
     await settle();
 
     expect(server.pending).toStrictEqual([
-      '/conversations/c1/events?after=0&limit=500',
+      '/conversations/c1/tail?turns=20&limit=500',
     ]);
     session.close();
   });
@@ -920,5 +927,32 @@ describe('openStream', () => {
     );
 
     expect(await rejection(opened)).toMatchObject({ code: 'network' });
+  });
+});
+
+describe('getTail', () => {
+  it('rejects a page that does not say where it starts', async () => {
+    const client = createChatClient({
+      baseUrl: server.baseUrl,
+      fetch: server.fetch,
+    });
+    const page = { events: [], hasMore: false, lastSeq: 0, archived: false };
+
+    const read = (from: unknown): Promise<unknown> => {
+      const answer = client.getTail('c1');
+      void settle().then(() => {
+        server
+          .take('GET', '/conversations/c1/tail')
+          .respond(
+            json(200, { ...page, ...(from === undefined ? {} : { from }) }),
+          );
+      });
+      return answer;
+    };
+
+    expect(await read(1)).toMatchObject({ from: 1 });
+    for (const from of [undefined, 0, -1, 1.5, '1']) {
+      expect(await rejection(read(from))).toMatchObject({ code: 'network' });
+    }
   });
 });

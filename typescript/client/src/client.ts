@@ -8,6 +8,7 @@ import {
   type ConversationList,
   type CreateConversation,
   type EventsPage,
+  type TailPage,
   type Health,
   type Limits,
   type SubmitIntent,
@@ -51,6 +52,18 @@ export interface ListConversationsQuery {
 export interface EventsQuery {
   /** Return the records after this `seq`. Defaults to 0. */
   readonly after?: number;
+  /** Return only the records below this `seq`. */
+  readonly before?: number;
+  /** Kept within 1 to 500. */
+  readonly limit?: number;
+}
+
+/** The range of {@link ChatClient.getTail} (CONTRACT.md §7.6). */
+export interface TailQuery {
+  /** How many runs to reach back. Defaults to the server's 20. */
+  readonly turns?: number;
+  /** Count only the records below this `seq`. */
+  readonly before?: number;
   /** Kept within 1 to 500. */
   readonly limit?: number;
 }
@@ -120,6 +133,15 @@ export interface ChatClient {
     signal?: AbortSignal,
   ): Promise<EventsPage>;
   /**
+   * Reads the last turns of a conversation's log from a clean start
+   * (CONTRACT.md §7.6).
+   */
+  getTail(
+    id: string,
+    query?: TailQuery,
+    signal?: AbortSignal,
+  ): Promise<TailPage>;
+  /**
    * Opens the raw SSE response after a `seq`. Most apps use
    * {@link ChatClient.createSession} instead.
    */
@@ -177,6 +199,12 @@ function eventsPageOf(body: Record<string, unknown>): EventsPage {
     malformed('events page');
   }
   return body as unknown as EventsPage;
+}
+
+function tailPageOf(body: Record<string, unknown>): TailPage {
+  eventsPageOf(body);
+  if (!isSeqCount(body.from) || body.from < 1) malformed('tail page');
+  return body as unknown as TailPage;
 }
 
 // An unknown status means `running` (CONTRACT.md §1.4).
@@ -469,6 +497,21 @@ export function createChatClient(options: ChatClientOptions): ChatClient {
           path: `/conversations/${segment('conversation', id)}/events`,
           query: {
             after: query.after,
+            before: query.before,
+            limit: pageLimit(query.limit, EVENTS_PAGE_MAX),
+          },
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      );
+    },
+    async getTail(id, query = {}, signal) {
+      return tailPageOf(
+        await transport.json({
+          method: 'GET',
+          path: `/conversations/${segment('conversation', id)}/tail`,
+          query: {
+            turns: query.turns,
+            before: query.before,
             limit: pageLimit(query.limit, EVENTS_PAGE_MAX),
           },
           ...(signal === undefined ? {} : { signal }),

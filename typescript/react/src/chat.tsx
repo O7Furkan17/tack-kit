@@ -13,6 +13,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -52,6 +53,10 @@ export interface ChatLabels {
   readonly offline: string;
   readonly reconnect: string;
   readonly archived: string;
+  /** Loads the turns before the first one shown. */
+  readonly earlier: string;
+  /** Shown while earlier turns load. */
+  readonly loadingEarlier: string;
 }
 
 /** The English labels {@link Chat} uses by default. */
@@ -76,6 +81,8 @@ export const defaultChatLabels: ChatLabels = {
   offline: 'The connection stopped.',
   reconnect: 'Reconnect',
   archived: 'This conversation is archived.',
+  earlier: 'Show earlier messages',
+  loadingEarlier: 'Loading earlier messages…',
 };
 
 /** Props of {@link Chat}. */
@@ -131,6 +138,11 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
         lastError={lastError}
         retried={retried}
         onRetry={retry}
+        hasEarlier={timeline.after > 0}
+        onLoadEarlier={() => session.loadEarlier()}
+        onRefused={(error) => {
+          setRefusal(messageOf(error));
+        }}
         session={session}
         words={words}
         thinking={running !== undefined && !hasAnswerText(timeline, running)}
@@ -286,6 +298,9 @@ interface TranscriptProps {
   readonly lastError: number;
   readonly retried: ReadonlySet<string>;
   readonly onRetry: (turnId: string) => void;
+  readonly hasEarlier: boolean;
+  readonly onLoadEarlier: () => Promise<void>;
+  readonly onRefused: (error: unknown) => void;
   readonly session: ConversationSession;
   readonly words: ChatLabels;
   readonly thinking: boolean;
@@ -298,6 +313,9 @@ function Transcript({
   lastError,
   retried,
   onRetry,
+  hasEarlier,
+  onLoadEarlier,
+  onRefused,
   session,
   words,
   thinking,
@@ -306,9 +324,38 @@ function Transcript({
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const [loading, setLoading] = useState(false);
+  // The distance from the bottom, and the first row, before earlier rows
+  // went in on top: the reader stays at the same row.
+  const keep = useRef<{ bottom: number; first: string | undefined }>(undefined);
+  const first = rows[0] === undefined ? undefined : rowKey(rows[0], 0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && keep.current !== undefined && keep.current.first !== first) {
+      el.scrollTop = el.scrollHeight - keep.current.bottom;
+      keep.current = undefined;
+    }
+  });
   useEffect(() => {
     if (pinned.current) end.current?.scrollIntoView({ block: 'end' });
   });
+  const loadEarlier = (): void => {
+    const el = box.current;
+    if (el) keep.current = { bottom: el.scrollHeight - el.scrollTop, first };
+    setLoading(true);
+    onLoadEarlier().then(
+      () => {
+        // The button goes away with the last earlier turn; focus stays near.
+        if (session.timeline.getSnapshot().after === 0) box.current?.focus();
+        setLoading(false);
+      },
+      (error: unknown) => {
+        keep.current = undefined;
+        setLoading(false);
+        onRefused(error);
+      },
+    );
+  };
   return (
     <div
       ref={box}
@@ -326,6 +373,16 @@ function Transcript({
         }
       }}
     >
+      {hasEarlier && (
+        <button
+          type="button"
+          className="tk-earlier"
+          disabled={loading}
+          onClick={loadEarlier}
+        >
+          {loading ? words.loadingEarlier : words.earlier}
+        </button>
+      )}
       {rows.map((item, index) => (
         <Row
           key={rowKey(item, index)}

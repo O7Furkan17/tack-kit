@@ -35,6 +35,7 @@ function timeline(
     clientTurns: {},
     archived: false,
     cursor: items.length,
+    after: 0,
     ...(openRunId === undefined ? {} : { openRunId }),
   };
 }
@@ -49,6 +50,7 @@ class FakeSession {
   readonly cancelTurn = vi.fn(() => Promise.resolve({}));
   readonly sendNow = vi.fn(() => Promise.resolve({}));
   readonly retryTurn = vi.fn(() => Promise.resolve({}));
+  readonly loadEarlier = vi.fn(() => Promise.resolve());
   readonly start = vi.fn();
   readonly timeline = {
     getSnapshot: (): Timeline => this.current,
@@ -503,5 +505,70 @@ describe('useConversationSession', () => {
     });
     root = createRoot(container);
     expect(sessions.every((session) => session.closed)).toBe(true);
+  });
+});
+
+describe('Chat earlier turns', () => {
+  const later = (after: number): Timeline => ({
+    ...timeline([
+      {
+        kind: 'message',
+        id: 'u9',
+        role: 'user',
+        text: 'Latest',
+        state: 'done',
+      },
+    ]),
+    after,
+  });
+
+  it('offers the turns before the first one shown and loads them', async () => {
+    const session = new FakeSession();
+    session.current = later(18);
+    let finish!: () => void;
+    session.loadEarlier.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(session);
+
+    act(() => button('Show earlier messages')?.click());
+    expect(session.loadEarlier).toHaveBeenCalledOnce();
+    expect(button('Loading earlier messages…')?.disabled).toBe(true);
+    await act(async () => {
+      session.show(later(0));
+      finish();
+      await Promise.resolve();
+    });
+
+    expect(button('Show earlier messages')).toBeUndefined();
+    expect(document.activeElement?.getAttribute('role')).toBe('log');
+  });
+
+  it('offers nothing when the whole log is shown', () => {
+    const session = new FakeSession();
+    session.current = later(0);
+    render(session);
+
+    expect(button('Show earlier messages')).toBeUndefined();
+  });
+
+  it('says why earlier turns did not load', async () => {
+    const session = new FakeSession();
+    session.current = later(18);
+    session.loadEarlier.mockRejectedValueOnce(new Error('The network failed.'));
+    render(session);
+
+    await act(async () => {
+      button('Show earlier messages')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'The network failed.',
+    );
+    expect(button('Show earlier messages')?.disabled).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:tack-kit:contract:0.1.0",
+  "$id": "urn:tack-kit:contract:0.2.0",
   "title": "TackKitContract",
   "description": "A container for the contract's definitions; it describes no wire value itself. Validate a record or body against the definition of its type, for example #/$defs/EventRecord resolved against $id.",
   "type": "object",

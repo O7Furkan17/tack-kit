@@ -21,11 +21,11 @@
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "status": "ok",
-            "contract": "0.1.0",
+            "contract": "0.2.0",
             "limits": {
               "bodyMaxBytes": 65536,
               "textMaxChars": 4000,
@@ -55,11 +55,11 @@
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "status": "ok",
-            "contract": "0.1.0",
+            "contract": "0.2.0",
             "limits": {
               "bodyMaxBytes": 65536,
               "textMaxChars": 4000,
@@ -84,19 +84,19 @@
           "path": "/health",
           "headers": {
             "Tack-Kit-Contract": [
-              "0.1.0",
-              "0.1.0"
+              "0.2.0",
+              "0.2.0"
             ]
           }
         },
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "status": "ok",
-            "contract": "0.1.0",
+            "contract": "0.2.0",
             "limits": {
               "bodyMaxBytes": 65536,
               "textMaxChars": 4000,
@@ -120,13 +120,13 @@
           "method": "GET",
           "path": "/health?x=1",
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           }
         },
         "response": {
           "status": 422,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "error": "invalid_request"
         },

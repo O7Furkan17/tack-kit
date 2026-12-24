@@ -144,7 +144,7 @@
           "path": "/conversations/c1/turns",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -155,7 +155,7 @@
         "response": {
           "status": 202,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "turnId": "t1",
@@ -218,7 +218,7 @@
           "path": "/conversations/c1/turns",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -229,7 +229,7 @@
         "response": {
           "status": 202,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "turnId": "t2",
@@ -267,7 +267,7 @@
           "path": "/conversations/c1/intents",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -278,7 +278,7 @@
         "response": {
           "status": 202,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "turnId": "t3",
@@ -316,7 +316,7 @@
           "path": "/conversations/c1/turns",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -327,7 +327,7 @@
         "response": {
           "status": 202,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "turnId": "t4",
@@ -365,7 +365,7 @@
           "path": "/conversations/c1/turns",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -376,7 +376,7 @@
         "response": {
           "status": 202,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "turnId": "t5",
@@ -414,7 +414,7 @@
           "path": "/conversations/c1/cards/card1/answer",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -425,7 +425,7 @@
         "response": {
           "status": 202,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "turnId": "t6",
@@ -493,7 +493,7 @@
           "path": "/conversations/c1/turns",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -504,7 +504,7 @@
         "response": {
           "status": 429,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "error": "turn_queue_full"
         },
@@ -518,7 +518,7 @@
           "path": "/conversations/c1/turns",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -529,7 +529,7 @@
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "turnId": "t2",

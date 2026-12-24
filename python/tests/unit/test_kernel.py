@@ -2098,3 +2098,16 @@ def test_a_stop_starts_the_turns_sent_now_instead_of_pausing() -> None:
         "RUN_STARTED i3",
     ]
     assert (plan.dispatch, plan.state.paused) == ("i3", False)
+
+
+def test_a_full_paused_queue_takes_one_more_turn_as_it_starts_the_first() -> None:
+    conversation = _running()
+    for key in ("k2", "k3", "k4", "k5", "k6"):
+        conversation.do(_text(key, "More"))
+    conversation.do(Cancel("i1"))
+
+    plan = conversation.do(_text("k7", "Last"))
+
+    assert plan.result == Accepted("i8", "queued")
+    assert conversation.events(plan)[0] == "RUN_STARTED i3"
+    assert conversation.do(_text("k8", "Over")).result == Refused("turn_queue_full")

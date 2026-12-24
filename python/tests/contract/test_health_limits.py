@@ -49,7 +49,7 @@ DAY = 86_400
 
 
 def _health(limits: dict[str, Any]) -> dict[str, Any]:
-    return {"status": "ok", "contract": "0.1.0", "limits": limits}
+    return {"status": "ok", "contract": "0.2.0", "limits": limits}
 
 
 def _model_accepts(body: dict[str, Any]) -> bool:

@@ -51,9 +51,9 @@ RULES: Final[Mapping[str, str]] = MappingProxyType(
         "queue_order": "queued turns start first in, first out, as queued (rule 6)",
         "unannounced_turn": "a user turn accepted behind a run is queued (rule 6)",
         "queue_start": "the next queued turn starts in the terminal append (rule 6)",
-        "paused": "a cancel of the running turn starts no waiting user turn, none "
-        "of them sent; a paused queue starts at its first user turn, and only "
-        "runs of their own are written while it waits (rule 6)",
+        "paused": "when no waiting user turn is sent, a cancel of the running "
+        "turn starts none; a paused queue starts at its first user turn, and "
+        "until then only server runs of their own are written (rule 6)",
         "queue": "a turn waits once, and only a waiting text or intent turn is "
         "cancelled (rule 12)",
         "steered": "a run takes queued text turns from the head of the queue "
@@ -172,6 +172,9 @@ class _Append:
         self._paused = state.paused
         # A cancel in this append paused the queue, so no turn may start.
         self._paused_here = False
+        # A run of its own, opened while paused, holds only its notices and
+        # ends in this append (§5.3 rule 11, §5.4 rules 12-13).
+        self._own_run = False
         self._archived = False
         self._changed: dict[str, CardRow] = {}
         self._known = cards
@@ -199,6 +202,8 @@ class _Append:
         if self._archived and self._run is None:
             raise LogViolationError("archived")
         self._count += 1
+        if self._own_run and self._run is not None and not _own_run_event(event):
+            raise LogViolationError("paused")
         if isinstance(event, RunStarted):
             self._run_started(event)
             return
@@ -233,6 +238,8 @@ class _Append:
             raise LogViolationError(self._owed[0])
         if self._archive_dequeued and not self._archived:
             raise LogViolationError("archive_form")
+        if self._own_run and self._run is not None:
+            raise LogViolationError("paused")
         state = ConversationState(
             last_ts=timestamp,
             last_seq=self._before.last_seq + self._count,
@@ -295,6 +302,7 @@ class _Append:
             # A run of its own, which leaves the queue paused (rule 6).
             if source != "server":
                 raise LogViolationError("unannounced_turn")
+            self._own_run = True
             return
         sent = [entry for entry in users if entry.sent]
         first = sent[0] if sent else users[0]
@@ -341,6 +349,7 @@ class _Append:
             if (event.outcome.type == "success") != self._run_started_here:
                 raise LogViolationError("archive_outcome")
         self._run = None
+        self._own_run = False
         users = [entry for entry in self._queue if entry.source != "server"]
         if self._paused:
             # A run of its own ended; the queue waits while user turns do.
@@ -524,6 +533,15 @@ class _Append:
                 and e.message_id == message_id
             ),
         )
+
+
+def _own_run_event(event: ChatEvent) -> bool:
+    if isinstance(event, Custom):
+        return event.name in (
+            "tack-kit.turn_dequeued",
+            "tack-kit.conversation_archived",
+        )
+    return isinstance(event, RunFinished) and event.outcome.type == "success"
 
 
 def apply(

@@ -747,15 +747,15 @@ def _(logs: ValidLog) -> dict[str, Json]:
         "400 contract_unsupported naming the server's default version; a "
         "compatible one, one with spaces around it or none is answered in the "
         "version the server serves, named in the response header. A request "
-        "value such as 0.1.7 is not copied.",
+        "value such as 0.2.7 is not copied.",
         ["§1.5 point 3", "§7.0 header reading"],
     )
-    for value in ("0.1", "0.2.0", [_V, _V], "0.1.0, 0.1.0"):
+    for value in ("0.2", "0.3.0", [_V, _V], "0.2.0, 0.2.0"):
         f.exchange(
             _get("/conversations", headers={"Tack-Kit-Contract": value}),
             _err(400, "contract_unsupported"),
         )
-    for value in ("0.1.7", None, _V, " 0.1.0\t"):
+    for value in ("0.2.7", None, _V, " 0.2.0\t"):
         headers = None if value is None else {"Tack-Kit-Contract": value}
         f.exchange(
             _get("/conversations", contract=None, headers=headers),
@@ -1802,8 +1802,8 @@ def _(logs: ValidLog) -> dict[str, Json]:
         "nothing. A steering handler is asked instead and takes the sent turns "
         "in an append of its own after the request's, so the turn reads queued. "
         "A running, steered or ended turn reads its status and nothing is "
-        "written. A cancel of the sent turns' run pauses the turns behind it, "
-        "and the next turn accepted starts them.",
+        "written. A cancel of the sent turns' run pauses the queue, and the "
+        "next turn accepted starts its first user turn.",
         ["§5.1 rule 6", "§5.2", "§5.4 rule 12", "§7.5", "§9.2"],
         app={"intents": [{"name": "go", "scopes": "*", "needsCapability": False}]},
         clock=_T + 1_000,

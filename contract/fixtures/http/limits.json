@@ -49,17 +49,17 @@
           "method": "GET",
           "path": "/health",
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           }
         },
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "status": "ok",
-            "contract": "0.1.0",
+            "contract": "0.2.0",
             "limits": {
               "bodyMaxBytes": 65536,
               "textMaxChars": 10,
@@ -84,13 +84,13 @@
           "path": "/conversations/c1/events?after=0",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           }
         },
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "events": [
@@ -135,13 +135,13 @@
           "path": "/conversations/c1/events?after=0&limit=5",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           }
         },
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "events": [
@@ -186,7 +186,7 @@
           "path": "/conversations/c2/turns",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -197,7 +197,7 @@
         "response": {
           "status": 202,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "turnId": "t1",
@@ -260,7 +260,7 @@
           "path": "/conversations/c2/turns",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -271,7 +271,7 @@
         "response": {
           "status": 422,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "error": "invalid_request"
         },
@@ -285,7 +285,7 @@
           "path": "/conversations/c2/turns",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -299,7 +299,7 @@
         "response": {
           "status": 202,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "turnId": "t2",
@@ -337,7 +337,7 @@
           "path": "/conversations/c2/turns",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -351,7 +351,7 @@
         "response": {
           "status": 422,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "error": "invalid_request"
         },

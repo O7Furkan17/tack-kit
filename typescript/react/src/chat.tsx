@@ -76,7 +76,7 @@ export const defaultChatLabels: ChatLabels = {
   finished: 'Answer finished.',
   stopped: 'Answer stopped.',
   stoppedMark: 'Stopped',
-  paused: 'Paused. Send a message, or choose Send now, to continue.',
+  paused: 'Paused. Send a message to continue.',
   you: 'You',
   assistant: 'Assistant',
   failed: 'The answer failed.',
@@ -101,7 +101,25 @@ export interface ChatProps {
  * with Stop, and a status line for screen readers. Cards are drawn only
  * through `renderItem`.
  */
-export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
+export function Chat(props: ChatProps): ReactNode {
+  // A new session starts with no refusal, load or scroll state of the last.
+  return <ChatView key={sessionKey(props.session)} {...props} />;
+}
+
+const sessionKeys = new WeakMap<ConversationSession, string>();
+let sessionCount = 0;
+
+function sessionKey(session: ConversationSession): string {
+  let key = sessionKeys.get(session);
+  if (key === undefined) {
+    sessionCount += 1;
+    key = String(sessionCount);
+    sessionKeys.set(session, key);
+  }
+  return key;
+}
+
+function ChatView({ session, labels, renderItem }: ChatProps): ReactNode {
   const words = { ...defaultChatLabels, ...labels };
   const { timeline, state } = useSessionView(session);
   // A run is open exactly while its turn runs; `turnId` equals `runId`.
@@ -112,7 +130,13 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
   const rows = withOptimisticTurns(timeline, state.sentTurns).filter(
     (item) => item.kind !== 'pending',
   );
-  const announcement = useAnnouncement(timeline, state.replayedTo, words);
+  const paused = useSettled(isPaused(timeline));
+  const announcement = useAnnouncement(
+    timeline,
+    state.replayedTo,
+    paused,
+    words,
+  );
   const [refusal, setRefusal] = useState<string>();
   const [retried, setRetried] = useState<ReadonlySet<string>>(new Set());
   // Shows why the server refused a button's request.
@@ -151,9 +175,9 @@ export function Chat({ session, labels, renderItem }: ChatProps): ReactNode {
         thinking={running !== undefined && !hasAnswerText(timeline, running)}
         renderItem={renderItem}
       />
+      {paused && <p className="tk-paused">{words.paused}</p>}
       {queue.length > 0 && (
         <Queue
-          paused={isPaused(timeline)}
           queue={queue}
           head={sendableHead(timeline, queue)}
           onSendNow={(turnId) => {
@@ -268,6 +292,7 @@ function connectionLine(
 function useAnnouncement(
   timeline: Timeline,
   replayedTo: number | undefined,
+  paused: boolean,
   words: ChatLabels,
 ): ReactNode {
   const [said, setSaid] = useState({ text: '', count: 0 });
@@ -278,13 +303,39 @@ function useAnnouncement(
     const ended = liveOpen.current;
     liveOpen.current = live ? open : undefined;
     if (ended === undefined || ended === open) return;
-    let text = endingText(timeline.turns[ended], words);
-    if (text !== undefined && isPaused(timeline)) text += ` ${words.paused}`;
+    const text = endingText(timeline.turns[ended], words);
     if (text !== undefined) {
       setSaid((before) => ({ text, count: before.count + 1 }));
     }
   }, [open, live, timeline.turns, words]);
+  // Only a pause seen happening is announced, not one found on opening.
+  const wasPaused = useRef(paused);
+  useEffect(() => {
+    if (paused && !wasPaused.current) {
+      setSaid((before) => ({ text: words.paused, count: before.count + 1 }));
+    }
+    wasPaused.current = paused;
+  }, [paused, words]);
   return <span key={said.count}>{said.text}</span>;
+}
+
+// A run's end and the next turn's start are one append but may arrive apart,
+// so a state that lasts only between them is not shown or announced.
+function useSettled(value: boolean, ms = 300): boolean {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    if (!value) {
+      setSettled(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSettled(true);
+    }, ms);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [value, ms]);
+  return value && settled;
 }
 
 // A stop holds the queue: no run is open while turns wait (CONTRACT.md §5.1
@@ -339,23 +390,32 @@ function Transcript({
   const box = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const [loading, setLoading] = useState(false);
-  // The distance from the bottom, and the first row, before earlier rows
-  // went in on top: the reader stays at the same row.
-  const keep = useRef<{ bottom: number; first: string | undefined }>(undefined);
-  const first = rows[0] === undefined ? undefined : rowKey(rows[0], 0);
+  const earlier = useRef<HTMLButtonElement>(null);
+  // The element below the button and where it stood before earlier rows went
+  // in on top: it is moved back there, so the reader stays at the same row
+  // even when the answer below grows meanwhile.
+  const keep = useRef<{ anchor: Element; top: number; first: string }>(
+    undefined,
+  );
+  const first = rows[0] === undefined ? '' : rowKey(rows[0], 0);
   useLayoutEffect(() => {
     const el = box.current;
-    if (el && keep.current !== undefined && keep.current.first !== first) {
-      el.scrollTop = el.scrollHeight - keep.current.bottom;
+    const kept = keep.current;
+    if (el && kept !== undefined && kept.first !== first) {
       keep.current = undefined;
+      if (kept.anchor.isConnected) {
+        el.scrollTop += kept.anchor.getBoundingClientRect().top - kept.top;
+      }
     }
   });
   useEffect(() => {
     if (pinned.current) end.current?.scrollIntoView({ block: 'end' });
   });
   const loadEarlier = (): void => {
-    const el = box.current;
-    if (el) keep.current = { bottom: el.scrollHeight - el.scrollTop, first };
+    const anchor = earlier.current?.nextElementSibling;
+    if (anchor) {
+      keep.current = { anchor, top: anchor.getBoundingClientRect().top, first };
+    }
     setLoading(true);
     onLoadEarlier().then(
       () => {
@@ -389,6 +449,7 @@ function Transcript({
     >
       {hasEarlier && (
         <button
+          ref={earlier}
           type="button"
           className="tk-earlier"
           disabled={loading}
@@ -521,7 +582,6 @@ function Row({
 }
 
 interface QueueProps {
-  readonly paused: boolean;
   readonly queue: readonly PendingItem[];
   /** The one turn that offers send now; it sends the turns before it too. */
   readonly head: string | undefined;
@@ -531,7 +591,6 @@ interface QueueProps {
 }
 
 function Queue({
-  paused,
   queue,
   head,
   onSendNow,
@@ -539,36 +598,33 @@ function Queue({
   words,
 }: QueueProps): ReactNode {
   return (
-    <>
-      {paused && <p className="tk-paused">{words.paused}</p>}
-      <ol className="tk-queue" aria-label={words.queued}>
-        {queue.map((item) => (
-          <li key={item.turnId} className="tk-queued">
-            <span>{item.text ?? item.label ?? item.intent}</span>
-            {item.turnId === head && (
-              <button
-                type="button"
-                aria-label={`${words.sendNow}: ${item.text ?? ''}`}
-                onClick={() => {
-                  onSendNow(item.turnId);
-                }}
-              >
-                {words.sendNow}
-              </button>
-            )}
+    <ol className="tk-queue" aria-label={words.queued}>
+      {queue.map((item) => (
+        <li key={item.turnId} className="tk-queued">
+          <span>{item.text ?? item.label ?? item.intent}</span>
+          {item.turnId === head && (
             <button
               type="button"
-              aria-label={`${words.cancel}: ${item.text ?? item.label ?? ''}`}
+              aria-label={`${words.sendNow}: ${item.text ?? ''}`}
               onClick={() => {
-                onRemove(item.turnId);
+                onSendNow(item.turnId);
               }}
             >
-              {words.cancel}
+              {words.sendNow}
             </button>
-          </li>
-        ))}
-      </ol>
-    </>
+          )}
+          <button
+            type="button"
+            aria-label={`${words.cancel}: ${item.text ?? item.label ?? ''}`}
+            onClick={() => {
+              onRemove(item.turnId);
+            }}
+          >
+            {words.cancel}
+          </button>
+        </li>
+      ))}
+    </ol>
   );
 }
 

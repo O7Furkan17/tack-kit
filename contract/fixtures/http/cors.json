@@ -40,7 +40,7 @@
         "response": {
           "status": 204,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Access-Control-Allow-Origin": "https://app.example",
             "Access-Control-Allow-Methods": "GET, POST",
             "Access-Control-Allow-Headers": "Authorization, Content-Type, Last-Event-ID, Tack-Kit-Contract",
@@ -64,7 +64,7 @@
         "response": {
           "status": 204,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Access-Control-Allow-Origin": "https://app.example",
             "Access-Control-Allow-Methods": "GET, POST",
             "Access-Control-Allow-Headers": "Authorization, Content-Type, Last-Event-ID, Tack-Kit-Contract",
@@ -88,7 +88,7 @@
         "response": {
           "status": 405,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Allow": "GET"
           },
           "absentHeaders": [
@@ -112,7 +112,7 @@
         "response": {
           "status": 405,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Allow": "POST"
           },
           "absentHeaders": [
@@ -135,7 +135,7 @@
         "response": {
           "status": 405,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Allow": "POST"
           },
           "absentHeaders": [

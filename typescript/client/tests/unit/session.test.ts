@@ -696,7 +696,7 @@ describe('an incompatible contract version', () => {
         400,
         { code: 'contract_unsupported', message: 'No.' },
         {
-          'Tack-Kit-Contract': '0.2.0',
+          'Tack-Kit-Contract': '0.3.0',
         },
       ),
     );
@@ -784,7 +784,7 @@ describe('polling', () => {
     server.take('GET', '/health').respond(
       json(200, {
         status: 'ok',
-        contract: '0.1.0',
+        contract: '0.2.0',
         limits: {
           bodyMaxBytes: 65_536,
           textMaxChars: 8000,
@@ -1608,7 +1608,7 @@ describe('a session closed while requests are in flight', () => {
     const call = server.take('GET', '/conversations/c2');
 
     call.respond(
-      json(200, conversation({ id: 'c2' }), { 'Tack-Kit-Contract': '0.2.0' }),
+      json(200, conversation({ id: 'c2' }), { 'Tack-Kit-Contract': '0.3.0' }),
     );
     session.close();
 
@@ -1740,7 +1740,7 @@ describe('a loop that was stopped', () => {
     server
       .take('GET', '/conversations/c2')
       .respond(
-        json(200, conversation({ id: 'c2' }), { 'Tack-Kit-Contract': '0.2.0' }),
+        json(200, conversation({ id: 'c2' }), { 'Tack-Kit-Contract': '0.3.0' }),
       );
     await read;
     await settle();
@@ -2415,6 +2415,81 @@ describe('a session that starts from the tail', () => {
     await earlier;
 
     expect(session.timeline.getSnapshot().after).toBe(18);
+    session.close();
+  });
+
+  it('reads an empty log once, not again on each poll', async () => {
+    const session = open({ initialTurns: 1, transport: 'poll' }, 'c1');
+    session.start();
+    await settle();
+    server
+      .take('GET', `${TAIL}?turns=1&limit=500`)
+      .respond(tail(1, [], { lastSeq: 0 }));
+    await settle();
+    const poll = server.take('GET', `${EVENTS}?after=0&limit=500`);
+
+    await advance(40_000);
+    expect(poll.signal?.aborted).toBe(true);
+    await advance(1000);
+    expect(server.pending).toStrictEqual([`${EVENTS}?after=0&limit=500`]);
+    session.close();
+  });
+
+  it.each([
+    [0, 1],
+    [1.5, 1],
+    [Number.NaN, 20],
+    [1e20, Number.MAX_SAFE_INTEGER],
+  ])(
+    'asks for a whole number of runs when initialTurns is %s',
+    async (given, sent) => {
+      const session = open({ initialTurns: given }, 'c1');
+      session.start();
+      await settle();
+
+      expect(server.pending).toStrictEqual([
+        `${TAIL}?turns=${String(sent)}&limit=500`,
+      ]);
+      session.close();
+    },
+  );
+
+  it('resolves loadEarlier without a change when the session closes', async () => {
+    const session = open({ initialTurns: 1 }, 'c1');
+    session.start();
+    await settle();
+    server
+      .take('GET', `${TAIL}?turns=1&limit=500`)
+      .respond(tail(19, records.slice(18)));
+    await settle();
+    const earlier = session.loadEarlier();
+    await settle();
+    expect(server.pending).toContain(`${TAIL}?turns=1&before=19&limit=500`);
+
+    session.close();
+
+    await expect(earlier).resolves.toBeUndefined();
+    expect(session.timeline.getSnapshot().after).toBe(18);
+  });
+
+  it('passes on a failed earlier read while the session stays open', async () => {
+    const session = open({ initialTurns: 1 }, 'c1');
+    session.start();
+    await settle();
+    server
+      .take('GET', `${TAIL}?turns=1&limit=500`)
+      .respond(tail(19, records.slice(18)));
+    await settle();
+    const stream = server.take('GET', `${STREAM}?after=21`).stream();
+    const earlier = session.loadEarlier();
+    await settle();
+
+    server
+      .take('GET', `${TAIL}?turns=1&before=19&limit=500`)
+      .respond(json(500, { code: 'internal', message: 'No.' }));
+
+    await expect(earlier).rejects.toMatchObject({ code: 'internal' });
+    stream.close();
     session.close();
   });
 

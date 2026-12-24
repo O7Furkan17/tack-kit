@@ -6,7 +6,7 @@
  * The contract version these types describe. A server reports the version it
  * speaks in the `contract` field of {@link Health}.
  */
-export const CONTRACT_VERSION = '0.1.0';
+export const CONTRACT_VERSION = '0.2.0';
 
 /**
  * The content of a card snapshot, tagged by `state`.

@@ -16,7 +16,7 @@ from pydantic import (
 from pydantic.alias_generators import to_camel
 from pydantic.config import ExtraValues
 
-CONTRACT_VERSION: Final = "0.1.0"
+CONTRACT_VERSION: Final = "0.2.0"
 """The wire contract version this package implements."""
 
 MAX_SAFE_INTEGER: Final = 2**53 - 1

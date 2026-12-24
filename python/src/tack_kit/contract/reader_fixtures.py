@@ -2328,8 +2328,8 @@ def _dump(value: Json) -> str:
     return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
 
 
-# Read off each log by hand: a run start where no run, message, tool call or
-# card is open and no other turn waits (CONTRACT.md §7.6).
+# Read off each log by hand: a run start where no card is open and no other
+# turn announced by turn_queued waits (CONTRACT.md §7.6).
 CLEAN_STARTS: Final[dict[str, tuple[int, ...]]] = {
     "archive-running-server-run": (1, 9),
     "archive-while-busy": (1,),

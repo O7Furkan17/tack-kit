@@ -1,5 +1,5 @@
 {
-  "description": "A malformed, incompatible or repeated Tack-Kit-Contract header answers 400 contract_unsupported naming the server's default version; a compatible one, one with spaces around it or none is answered in the version the server serves, named in the response header. A request value such as 0.1.7 is not copied.",
+  "description": "A malformed, incompatible or repeated Tack-Kit-Contract header answers 400 contract_unsupported naming the server's default version; a compatible one, one with spaces around it or none is answered in the version the server serves, named in the response header. A request value such as 0.2.7 is not copied.",
   "rules": [
     "§1.5 point 3",
     "§7.0 header reading"
@@ -15,13 +15,13 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1"
+            "Tack-Kit-Contract": "0.2"
           }
         },
         "response": {
           "status": 400,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "error": "contract_unsupported"
         },
@@ -35,13 +35,13 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.2.0"
+            "Tack-Kit-Contract": "0.3.0"
           }
         },
         "response": {
           "status": 400,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "error": "contract_unsupported"
         },
@@ -56,15 +56,15 @@
           "headers": {
             "Authorization": "Bearer tok-alice",
             "Tack-Kit-Contract": [
-              "0.1.0",
-              "0.1.0"
+              "0.2.0",
+              "0.2.0"
             ]
           }
         },
         "response": {
           "status": 400,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "error": "contract_unsupported"
         },
@@ -78,13 +78,13 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0, 0.1.0"
+            "Tack-Kit-Contract": "0.2.0, 0.2.0"
           }
         },
         "response": {
           "status": 400,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "error": "contract_unsupported"
         },
@@ -98,13 +98,13 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.7"
+            "Tack-Kit-Contract": "0.2.7"
           }
         },
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "conversations": []
@@ -125,7 +125,7 @@
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "conversations": []
@@ -141,13 +141,13 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           }
         },
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "conversations": []
@@ -163,13 +163,13 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": " 0.1.0\t"
+            "Tack-Kit-Contract": " 0.2.0\t"
           }
         },
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "conversations": []

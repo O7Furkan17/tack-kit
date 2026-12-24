@@ -19,7 +19,7 @@ from tack_kit.settings import Cors, Settings
 from tack_kit.turns import RunEmitter, TurnInput
 
 START = 1_764_000_000_000
-V = {"tack-kit-contract": "0.1.0"}
+V = {"tack-kit-contract": "0.2.0"}
 AUTH = {"authorization": "Bearer t", **V}
 JSON = {**AUTH, "content-type": "application/json"}
 

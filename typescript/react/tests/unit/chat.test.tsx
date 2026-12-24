@@ -292,40 +292,112 @@ describe('Chat', () => {
     expect(session.cancelTurn).toHaveBeenCalledWith('t2');
   });
 
-  it('says the queue is paused when a stop holds the waiting messages', () => {
+  it('says the queue is paused when only a card answer waits', () => {
     const session = new FakeSession();
+    session.current = timeline(RUNNING.items, {
+      t1: 'cancelled',
+      t2: 'queued',
+    });
+    render(session);
+
+    expect(container.querySelector('.tk-paused')?.textContent).toBe(
+      'Paused. Send a message to continue.',
+    );
+    expect(container.querySelector('.tk-queue')).toBeNull();
+  });
+
+  describe('after a stop', () => {
     const waiting = {
       kind: 'pending',
       turnId: 't2',
       source: 'text',
       text: 'Next',
     } as const;
-    session.current = timeline(
-      [...RUNNING.items, waiting],
-      {
-        t1: 'running',
-        t2: 'queued',
-      },
-      't1',
-    );
-    render(session);
-    expect(container.querySelector('.tk-paused')).toBeNull();
+    const paused = 'Paused. Send a message to continue.';
+    const status = (): string | null | undefined =>
+      container.querySelector('[role="status"]')?.textContent;
 
-    act(() => {
-      session.show(
-        timeline([...RUNNING.items, waiting], {
-          t1: 'cancelled',
-          t2: 'queued',
-        }),
-      );
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
     });
 
-    const paused = 'Paused. Send a message, or choose Send now, to continue.';
-    expect(container.querySelector('.tk-paused')?.textContent).toBe(paused);
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      `Answer stopped. ${paused}`,
-    );
-    expect(button('Send now')).toBeDefined();
+    it('says the queue is paused once no turn has started for a moment', () => {
+      const session = new FakeSession();
+      session.current = timeline(
+        [...RUNNING.items, waiting],
+        { t1: 'running', t2: 'queued' },
+        't1',
+      );
+      render(session);
+
+      act(() => {
+        session.show(
+          timeline([...RUNNING.items, waiting], {
+            t1: 'cancelled',
+            t2: 'queued',
+          }),
+        );
+      });
+      expect(status()).toBe('Answer stopped.');
+      expect(container.querySelector('.tk-paused')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(container.querySelector('.tk-paused')?.textContent).toBe(paused);
+      expect(status()).toBe(paused);
+      expect(button('Send now')).toBeDefined();
+    });
+
+    it('says nothing of a pause when the next turn starts right after', () => {
+      const session = new FakeSession();
+      session.current = timeline(
+        [...RUNNING.items, waiting],
+        { t1: 'running', t2: 'queued' },
+        't1',
+      );
+      render(session);
+
+      act(() => {
+        session.show(
+          timeline([...RUNNING.items, waiting], {
+            t1: 'succeeded',
+            t2: 'queued',
+          }),
+        );
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(container.querySelector('.tk-paused')).toBeNull();
+      act(() => {
+        session.show(
+          timeline(RUNNING.items, { t1: 'succeeded', t2: 'running' }, 't2'),
+        );
+        vi.advanceTimersByTime(1000);
+      });
+
+      expect(container.querySelector('.tk-paused')).toBeNull();
+      expect(status()).toBe('Answer finished.');
+    });
+
+    it('does not announce a pause it finds when it opens', () => {
+      const session = new FakeSession();
+      session.current = timeline([...RUNNING.items, waiting], {
+        t1: 'cancelled',
+        t2: 'queued',
+      });
+      render(session);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+
+      expect(container.querySelector('.tk-paused')?.textContent).toBe(paused);
+      expect(status()).toBe('');
+    });
   });
 
   it('keeps the transcript quiet and announces once how an answer ended', () => {
@@ -586,6 +658,66 @@ describe('Chat earlier turns', () => {
 
     expect(button('Show earlier messages')).toBeUndefined();
     expect(document.activeElement?.getAttribute('role')).toBe('log');
+  });
+
+  it('keeps the row the reader saw in place when earlier rows go in on top', async () => {
+    const session = new FakeSession();
+    session.current = later(18);
+    render(session);
+    const log = container.querySelector<HTMLElement>('[role="log"]');
+    const row = button('Show earlier messages')?.nextElementSibling;
+    if (!log || !row) throw new Error('No transcript.');
+    let top = 100;
+    vi.spyOn(row, 'getBoundingClientRect').mockImplementation(
+      () => ({ top }) as DOMRect,
+    );
+    log.scrollTop = 40;
+
+    act(() => button('Show earlier messages')?.click());
+    top = 420;
+    await act(async () => {
+      session.show({
+        ...later(0),
+        items: [
+          {
+            kind: 'message',
+            id: 'u1',
+            role: 'user',
+            text: 'Earlier',
+            state: 'done',
+          },
+          ...later(0).items,
+        ],
+      });
+      await Promise.resolve();
+    });
+
+    expect(log.scrollTop).toBe(360);
+    expect(row.isConnected).toBe(true);
+  });
+
+  it("starts another conversation without the last one's refusal or load", async () => {
+    const first = new FakeSession();
+    first.current = later(18);
+    let fail!: (error: Error) => void;
+    first.loadEarlier.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        fail = reject;
+      }),
+    );
+    render(first);
+    act(() => button('Show earlier messages')?.click());
+    const second = new FakeSession();
+    second.current = later(18);
+
+    render(second);
+    await act(async () => {
+      fail(new Error('The network failed.'));
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(button('Show earlier messages')?.disabled).toBe(false);
   });
 
   it('offers nothing when the whole log is shown', () => {

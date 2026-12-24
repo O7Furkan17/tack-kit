@@ -129,7 +129,7 @@ INTEGER_FIELDS: dict[str, tuple[type[WireModel], str]] = {
     ),
     "health-limit": (
         Health,
-        '{"status":"ok","contract":"0.1.0","limits":' + _LIMITS_JSON + "}",
+        '{"status":"ok","contract":"0.2.0","limits":' + _LIMITS_JSON + "}",
     ),
 }
 

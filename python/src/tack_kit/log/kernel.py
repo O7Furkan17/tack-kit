@@ -737,7 +737,10 @@ class _Step:
         if cmd.refusal is not None:
             return Refused(cmd.refusal)
         waiting = sum(entry.source != "server" for entry in self._state.queue)
-        # No one waits in an idle conversation (rule 6).
+        # No one waits in an idle conversation (rule 6); a paused queue's first
+        # user turn starts in this append and no longer waits.
+        if self._state.paused:
+            waiting -= 1
         if waiting >= self._settings.queued_turns_max:
             return Refused("turn_queue_full")
         limit = self._settings.active_turns_max_per_caller

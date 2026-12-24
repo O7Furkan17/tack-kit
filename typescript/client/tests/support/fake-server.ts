@@ -1,6 +1,7 @@
 import { setImmediate } from 'node:timers';
 
 import { vi } from 'vitest';
+import { CONTRACT_VERSION } from '@tack-kit/core';
 
 export interface Call {
   readonly method: string;
@@ -24,7 +25,8 @@ export interface StreamHandle {
 }
 
 const BASE = 'https://chat.test/api';
-const VERSION = '0.1.0';
+// Read from core, so a test that plays another client version sees its own.
+const VERSION = CONTRACT_VERSION;
 
 export function json(
   status: number,

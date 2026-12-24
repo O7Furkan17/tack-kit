@@ -110,7 +110,10 @@ describe('clean starts', () => {
             earlier.apply(record);
             return;
           }
-          expect(later.apply(record).result).toBe('applied');
+          expect(later.apply(record)).toMatchObject({
+            result: 'applied',
+            reported: false,
+          });
           const joined = joinTimelines(earlier.snapshot(), later.snapshot());
           expect(joined.after).toBe(0);
           const where = `from ${String(start)}, after seq ${String(index + 1)}`;

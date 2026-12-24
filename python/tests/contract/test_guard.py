@@ -514,6 +514,21 @@ _BROKEN = {
         _set(14, runId="t3"),
         "paused",
     ),
+    "a run of its own that ends in a later append": (
+        "paused-queue-remove-and-send-now",
+        _set(13, timestamp=1_764_000_000_850),
+        "paused",
+    ),
+    "a run of its own that writes a message": (
+        "paused-queue-remove-and-send-now",
+        _insert(12, type="TEXT_MESSAGE_START", messageId="m9", role="assistant"),
+        "paused",
+    ),
+    "a run of its own that does not succeed": (
+        "paused-queue-remove-and-send-now",
+        _set(13, outcome={"type": "cancelled"}),
+        "paused",
+    ),
     "a turn never queued that starts while the queue is paused": (
         "cancel-mid-message",
         _set(12, runId="t9"),

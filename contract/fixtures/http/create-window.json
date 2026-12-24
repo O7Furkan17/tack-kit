@@ -26,7 +26,7 @@
           "path": "/conversations/current",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -36,7 +36,7 @@
         "response": {
           "status": 201,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "id": "c1",
@@ -60,7 +60,7 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -70,7 +70,7 @@
         "response": {
           "status": 201,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "id": "c2",
@@ -91,7 +91,7 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -101,7 +101,7 @@
         "response": {
           "status": 429,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Retry-After": "20"
           },
           "error": "rate_limited"
@@ -116,7 +116,7 @@
           "path": "/conversations/current",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -126,7 +126,7 @@
         "response": {
           "status": 200,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "id": "c1",
@@ -147,7 +147,7 @@
           "path": "/conversations/current",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -157,7 +157,7 @@
         "response": {
           "status": 429,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Retry-After": "20"
           },
           "error": "rate_limited"
@@ -172,7 +172,7 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-bob",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -182,7 +182,7 @@
         "response": {
           "status": 201,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "id": "c3",
@@ -206,7 +206,7 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -216,7 +216,7 @@
         "response": {
           "status": 429,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Retry-After": "1"
           },
           "error": "rate_limited"
@@ -234,7 +234,7 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -244,7 +244,7 @@
         "response": {
           "status": 201,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0"
+            "Tack-Kit-Contract": "0.2.0"
           },
           "body": {
             "id": "c4",
@@ -265,7 +265,7 @@
           "path": "/conversations",
           "headers": {
             "Authorization": "Bearer tok-alice",
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Content-Type": "application/json"
           },
           "body": {
@@ -275,7 +275,7 @@
         "response": {
           "status": 429,
           "headers": {
-            "Tack-Kit-Contract": "0.1.0",
+            "Tack-Kit-Contract": "0.2.0",
             "Retry-After": "40"
           },
           "error": "rate_limited"

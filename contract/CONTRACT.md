@@ -1,4 +1,4 @@
-# tack-kit wire contract 0.1.0
+# tack-kit wire contract 0.2.0
 
 This specification defines the wire between a tack-kit server and a tack-kit
 client: the event log, the HTTP routes, the stream and the error model.
@@ -9,7 +9,7 @@ define the structure. Two files are generated from them and committed:
 - `contract/schema/contract.schema.json`: a closed JSON Schema 2020-12 bundle,
   used by producers and CI. Its root only holds the definitions: validate a
   record or body against the definition of its type, resolved against the
-  schema's `$id`, for example `urn:tack-kit:contract:0.1.0#/$defs/EventRecord`;
+  schema's `$id`, for example `urn:tack-kit:contract:0.2.0#/$defs/EventRecord`;
 - `typescript/core/src/contract.gen.ts`: the TypeScript types, generated from
   that schema.
 
@@ -92,10 +92,10 @@ AG-UI.
 
 ### 1.3 Name and version
 
-- **Contract name:** `tack-kit`. **Contract version:** `0.1.0`, exported as
+- **Contract name:** `tack-kit`. **Contract version:** `0.2.0`, exported as
   `CONTRACT_VERSION` from the Python package `tack_kit` and from
   `@tack-kit/core`.
-- **Schema `$id`:** `urn:tack-kit:contract:0.1.0`.
+- **Schema `$id`:** `urn:tack-kit:contract:0.2.0`.
 - The contract version is **separate from package versions**. A package bug
   fix does not change the contract version. A package that implements the
   contract states which contract version it implements.
@@ -442,7 +442,8 @@ It no longer counts toward `queuedTurnsMax`.
 
 `queuedTurnsMax` counts the user turns that wait behind the open run. At 5,
 five can wait and a sixth is refused. Queued intents and card answers count;
-the open run does not.
+the open run does not. While the queue is paused (§5.1 rule 6), the first
+waiting user turn does not count, since the turn accepted starts it.
 
 ### 2.8 Rendering and untrusted text
 
@@ -628,12 +629,12 @@ type RunInfo =
 
 ### 4.2 Library CUSTOM names (`tack-kit.*`)
 
-| `name`                           | `value`                                                                                                                                             | Emitted when                                                                                                                                                                                                           |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tack-kit.turn_queued`           | `TurnQueuedValue {turnId, info: RunInfo, text?}`. `text` is present exactly when `info.source = "text"` and holds the full typed text.              | A user turn is accepted while a run is open; written inside that open run in the acceptance append (§5.2). Not written for server-initiated turns.                                                                     |
-| `tack-kit.turn_dequeued`         | `TurnDequeuedValue {turnId, reason: "cancelled" \| "archived" \| "steered", messageId?}`. `messageId` is present exactly when `reason = "steered"`. | A queued turn is removed before it starts; written inside the open run. That turn never gets `RUN_STARTED`. With `steered`, the open run took the turn's text: `messageId` names the user message that follows (§5.2). |
-| `tack-kit.turn_sent_now`         | `TurnSentNowValue {turnId}`                                                                                                                         | A send now (§7.5): the text turn `turnId` and every queued text turn before it go out now, together. Written inside the open run, as the first record of its append. The queued user turns keep their order.           |
-| `tack-kit.conversation_archived` | `ConversationArchivedValue {}`                                                                                                                      | The conversation is archived (§5.4 rule 13). Only the terminal event of its run follows it; nothing is appended after that.                                                                                            |
+| `name`                           | `value`                                                                                                                                             | Emitted when                                                                                                                                                                                                                                                                                           |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tack-kit.turn_queued`           | `TurnQueuedValue {turnId, info: RunInfo, text?}`. `text` is present exactly when `info.source = "text"` and holds the full typed text.              | A user turn is accepted while a run is open; written inside that open run in the acceptance append (§5.2). Not written for server-initiated turns.                                                                                                                                                     |
+| `tack-kit.turn_dequeued`         | `TurnDequeuedValue {turnId, reason: "cancelled" \| "archived" \| "steered", messageId?}`. `messageId` is present exactly when `reason = "steered"`. | A queued turn is removed before it starts; written inside the open run, or, while the queue is paused, inside a server-initiated run of its own (§5.4). That turn never gets `RUN_STARTED`. With `steered`, the open run took the turn's text: `messageId` names the user message that follows (§5.2). |
+| `tack-kit.turn_sent_now`         | `TurnSentNowValue {turnId}`                                                                                                                         | A send now (§7.5): the text turn `turnId` and every queued text turn before it go out now, together. Written inside the open run, as the first record of its append. The queued user turns keep their order.                                                                                           |
+| `tack-kit.conversation_archived` | `ConversationArchivedValue {}`                                                                                                                      | The conversation is archived (§5.4 rule 13). Only the terminal event of its run follows it; nothing is appended after that.                                                                                                                                                                            |
 
 - A library notice whose `value` fails its typed shape is decoded as
   **invalid** (§2.6).
@@ -712,10 +713,10 @@ below and against each rule a log shows on its own (§10).
      open (§5.2); a send now starts the sent turns together (§7.5).
    - While the queue is paused, a cancel of a queued turn and an archive write
      their records in a server-initiated run of their own (rules 12, 13), and
-     a server-initiated run the server starts is held (rule 8). Once no user
-     turn waits, the queue is no longer paused, and the next held server run
-     starts in the same append.
-   - A client shows that the queue is paused and how to start it again. A
+     a server-initiated run the server starts is held (rule 8). When a cancel
+     leaves no user turn waiting, the queue is no longer paused, and the next
+     held server run starts in the same append.
+   - A client SHOULD show that the queue is paused and how to start it again. A
      reader sees it as no open run while a turn's status is `queued`.
 7. **Exactly one terminal event per started turn.** Every turn that started
    ends with exactly one `RUN_FINISHED` or `RUN_ERROR`; nothing of that turn is
@@ -805,8 +806,8 @@ answers**, so the `turnId` in the response is always in the log.
 - A card's `answered` snapshot is **always** written at acceptance, so every
   tab sees the answer at once and a second answer is checked against the log.
 - While the queue is paused (§5.1 rule 6), the "No run open" column does not
-  apply: the append starts the paused queue, then accepts the turn as for a
-  run that is open.
+  apply. For a user turn, the append starts the paused queue, then accepts the
+  turn as for a run that is open. A server-initiated run is held.
 - An acceptance append MAY land between an assistant message's `START` and
   `END` (grammar above). The server never delays acceptance to wait for a
   message boundary.
@@ -1640,11 +1641,14 @@ offers send now on the last of the text turns at the head of the queue.
   from the same read (§7.1). `hasMore` is true when a record the page would
   hold follows the last returned one; an empty page has `hasMore: false`.
 - **Clean start.** A `RUN_STARTED` is a clean start when, in the log before
-  it, no run is open, no text message or tool call is open, no card is open,
-  and no turn waits other than the one it starts. A reader that starts with an
-  empty timeline at a clean start draws, from that record on, the same items
-  as a reader of the whole log (§5.8), so the log can be read in pieces that
-  each begin at a clean start.
+  it, no card is open and no turn that `turn_queued` announced waits other
+  than the one it starts. No run, text message or tool call is open at any run
+  start (§5.1 rule 5, §5.5 rule 17); held server runs have no record and do
+  not count. A reader that starts with an empty timeline at a clean start
+  draws, from that record on, the same items as a reader of the whole log
+  (§5.8), so the log can be read in pieces that each begin at a clean start.
+  An open card therefore keeps every later run start from being clean until it
+  is answered or expired.
 - **`/tail`** finds the `turns`-th last `RUN_STARTED` with `seq < before`
   (`before` defaults to `lastSeq + 1`) and returns as `from` the latest clean
   start at or before it. `from` is 1 when fewer than `turns` runs started
@@ -1674,7 +1678,7 @@ offers send now on the last of the text turns at the head of the queue.
 `GET /health` (no authentication) returns:
 
 ```ts
-200 Health = { status: "ok", contract: "0.1.0", contracts?: string[], server?: { name, version }, limits: Limits }
+200 Health = { status: "ok", contract: "0.2.0", contracts?: string[], server?: { name, version }, limits: Limits }
 Limits = { bodyMaxBytes, textMaxChars, jsonMaxBytes, jsonMaxDepth, queuedTurnsMax, activeTurnsMaxPerCaller?,
            conversationsCreatePerMinute?, streamsMaxPerCaller?, eventsPageMax, conversationsPageMax,
            turnMaxSeconds, turnDefaultSeconds, turnRequestMaxSeconds?, streamMaxSeconds }
@@ -1742,7 +1746,7 @@ Limits = { bodyMaxBytes, textMaxChars, jsonMaxBytes, jsonMaxDepth, queuedTurnsMa
 GET /conversations/{id}/stream?after=41
 Authorization: Bearer …
 Accept: text/event-stream
-Tack-Kit-Contract: 0.1.0
+Tack-Kit-Contract: 0.2.0
 ```
 
 `Last-Event-ID` is optional. A client that sends `Authorization`, as this one
@@ -1755,7 +1759,7 @@ HTTP/1.1 200 OK
 Content-Type: text/event-stream; charset=utf-8
 Cache-Control: no-cache, no-transform
 X-Accel-Buffering: no
-Tack-Kit-Contract: 0.1.0
+Tack-Kit-Contract: 0.2.0
 ```
 
 - The `200` response MUST carry `Content-Type: text/event-stream; charset=utf-8`
@@ -1973,7 +1977,7 @@ pending items are the only thing the later piece replaces.
 | `card_action_unknown`    | 422    | false                                    | The action id is not on the card                                                                  |
 | `intent_unknown`         | 422    | false                                    | Intent not visible to the caller in the conversation's scope (§2.9)                               |
 | `invalid_args`           | 422    | false                                    | `args` refused by the intent's or card kind's validation                                          |
-| `turn_queue_full`        | 429    | true                                     | The conversation already has `queuedTurnsMax` queued user turns                                   |
+| `turn_queue_full`        | 429    | true                                     | The conversation already has `queuedTurnsMax` queued user turns, counted as §2.7 says             |
 | `rate_limited`           | 429    | true                                     | A per-caller limit that is on (§2.7), or an app or deployment limit; may carry `Retry-After`      |
 | `internal`               | 500    | true                                     | Unexpected failure. Message: "Something went wrong."                                              |
 | `unavailable`            | 503    | true                                     | Not healthy, shutting down or overloaded                                                          |
@@ -2215,7 +2219,7 @@ HTTP exchanges:
 ```http
 POST /conversations/c1/intents
 Content-Type: application/json
-Tack-Kit-Contract: 0.1.0
+Tack-Kit-Contract: 0.2.0
 
 {"clientTurnId":"k1","intent":"summarize_page","pageContext":{"url":"https://example.com/a"}}
 
@@ -2234,7 +2238,7 @@ GET /capabilities?scope=help-panel → 200
 {"capabilities":[{"id":"summarize","label":"Summarize this page","intent":"summarize_page","icon":"summary"}]}
 
 GET /health → 200
-{"status":"ok","contract":"0.1.0","limits":{"bodyMaxBytes":65536,"textMaxChars":4000,"jsonMaxBytes":16384,"jsonMaxDepth":32,"queuedTurnsMax":5,"eventsPageMax":500,"conversationsPageMax":100,"turnMaxSeconds":7200,"turnDefaultSeconds":600,"streamMaxSeconds":300}}
+{"status":"ok","contract":"0.2.0","limits":{"bodyMaxBytes":65536,"textMaxChars":4000,"jsonMaxBytes":16384,"jsonMaxDepth":32,"queuedTurnsMax":5,"eventsPageMax":500,"conversationsPageMax":100,"turnMaxSeconds":7200,"turnDefaultSeconds":600,"streamMaxSeconds":300}}
 
 POST /conversations/c1/cards/card1/answer {"clientTurnId":"k9","action":"yes"} → 409
 {"code":"card_answered","message":"This card was already answered."}

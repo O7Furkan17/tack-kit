@@ -57,9 +57,9 @@ describe('the contract version header', () => {
     const read = client.getConversation('c1');
     await settle();
     const call = server.take('GET', '/conversations/c1');
-    call.respond(json(200, conversation, { [header]: '0.2.0' }));
+    call.respond(json(200, conversation, { [header]: '0.3.0' }));
 
-    expect(call.headers.get(header)).toBe('0.1.0');
+    expect(call.headers.get(header)).toBe('0.2.0');
     const error = await read.then(
       () => undefined,
       (reason: unknown) => reason,

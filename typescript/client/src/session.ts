@@ -109,8 +109,10 @@ export interface SessionOptions {
   readonly createId?: () => string;
   /**
    * How many runs to reach back first, from the end of the log; the read
-   * starts at a clean start, so it may hold more. Earlier ones come with {@link ConversationSession.loadEarlier} (CONTRACT.md §7.6). Defaults
-   * to 20. `Infinity` reads the whole log.
+   * starts at a clean start, so it may hold more. Earlier ones come with
+   * {@link ConversationSession.loadEarlier} (CONTRACT.md §7.6). Defaults to
+   * 20; a fraction rounds down and a value below 1 counts as 1. `Infinity`
+   * reads the whole log.
    */
   readonly initialTurns?: number;
 }
@@ -197,7 +199,8 @@ export interface ConversationSession {
   /**
    * Reads the turns before the first one the timeline holds and puts them in
    * front (CONTRACT.md §8.6). Does nothing while `timeline.after` is 0. Their
-   * app events do not go to `onEvent`.
+   * app events do not go to `onEvent`. Resolves without a change when the
+   * session closes or reads the log again meanwhile.
    */
   loadEarlier(): Promise<void>;
   /**
@@ -219,6 +222,13 @@ const RATE_LIMIT_DELAY_MS = 10_000;
 const JITTER = 0.2;
 const EVENTS_PAGE_MAX = 500;
 const DEFAULT_INITIAL_TURNS = 20;
+
+// The server refuses a `turns` that is not a positive integer with 422.
+function initialTurns(turns: number | undefined): number {
+  if (turns === undefined || Number.isNaN(turns)) return DEFAULT_INITIAL_TURNS;
+  if (turns === Infinity) return turns;
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, Math.floor(turns)));
+}
 const POST_RETRY_DELAYS_MS = [1000, 3000] as const;
 const POST_WAIT_MAX_MS = 10_000;
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -275,6 +285,8 @@ class Session implements ConversationSession {
 
   private loop: AbortController | undefined;
   private loadingEarlier: Promise<void> | undefined;
+  /** Set once the tail was read, so that an empty log is not read again. */
+  private tailRead = false;
   /** Counts resets, so that a piece read before one is dropped. */
   private resets = 0;
   private cursor = 0;
@@ -692,11 +704,17 @@ class Session implements ConversationSession {
     const before = this.store.getSnapshot().after + 1;
     if (before === 1 || loop === undefined) return;
     const signal = loop.signal;
-    const page = await this.readTail(signal, before);
     // A reset meanwhile, or a close, makes the piece belong to another log.
-    if (this.loop !== loop || isAborted(signal) || this.resets !== resets) {
-      return;
+    const stale = (): boolean =>
+      this.loop !== loop || isAborted(signal) || this.resets !== resets;
+    let page: TailPage;
+    try {
+      page = await this.readTail(signal, before);
+    } catch (error) {
+      if (stale()) return;
+      throw error;
     }
+    if (stale()) return;
     const builder = new TimelineBuilder({ after: page.from - 1 });
     for (const record of page.events) builder.apply(record);
     this.store.prepend(builder.snapshot());
@@ -715,7 +733,7 @@ class Session implements ConversationSession {
       this.client.getTail(
         this.conversationId,
         {
-          turns: this.options.initialTurns ?? DEFAULT_INITIAL_TURNS,
+          turns: initialTurns(this.options.initialTurns),
           ...(before === undefined ? {} : { before }),
           limit,
         },
@@ -755,6 +773,7 @@ class Session implements ConversationSession {
       if (!this.state.archived) this.setState({ archived: true });
     }
     this.store.reset({ after: page.from - 1 });
+    this.tailRead = true;
     for (const record of page.events as readonly unknown[]) {
       signal.throwIfAborted();
       const raw = isObject(record) ? record.event : undefined;
@@ -772,8 +791,8 @@ class Session implements ConversationSession {
       let polling = false;
       try {
         if (
-          this.cursor === 0 &&
-          (this.options.initialTurns ?? DEFAULT_INITIAL_TURNS) !== Infinity
+          !this.tailRead &&
+          initialTurns(this.options.initialTurns) !== Infinity
         ) {
           await this.startFromTail(signal);
           if (isAborted(signal)) return;
@@ -861,6 +880,7 @@ class Session implements ConversationSession {
    */
   private reset(): void {
     this.resets += 1;
+    this.tailRead = false;
     this.cursor = 0;
     this.boundary = undefined;
     this.finalSeq = undefined;

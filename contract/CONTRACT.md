@@ -425,7 +425,7 @@ rule 11).
 | Run duration when neither request nor app names one             | 600 s                                    | `turnDefaultSeconds`           | –                                                                                                   |
 | Run duration a request may name                                 | Off                                      | `turnRequestMaxSeconds`        | `422 invalid_request` (§7.3)                                                                        |
 | Stream lifetime                                                 | 300 s                                    | `streamMaxSeconds`             | The server closes the stream (§8.5).                                                                |
-| `limit` on `GET …/events`                                       | default 100, max 500                     | `eventsPageMax`                | Clamped.                                                                                            |
+| `limit` on `GET …/events` and `GET …/tail`                      | default 100, max 500                     | `eventsPageMax`                | Clamped.                                                                                            |
 | `limit` on `GET /conversations`                                 | default 20, max 100                      | `conversationsPageMax`         | Clamped.                                                                                            |
 | One serialized record                                           | 65 536 bytes                             | –                              | Server rule: long text is split into several deltas; an app `CUSTOM.value` is at most 16 384 bytes. |
 
@@ -1362,6 +1362,8 @@ earlier; a client acts on the code it gets, never on this order.
 | `limit`             | query  | `^[1-9][0-9]{0,3}$`                   | no                                                                                                   | route default | `422`; above the maximum is clamped                                          |
 | `cursor`            | query  | opaque, ≤ 512 characters              | no                                                                                                   | –             | unreadable, or from a request with other `scope` or `archived` (§7.2): `422` |
 | `after`             | query  | `^(0\|[1-9][0-9]{0,15})$`, ≤ 2^53 − 1 | no                                                                                                   | `0`           | `422`                                                                        |
+| `before`            | query  | `^[1-9][0-9]{0,15}$`, ≤ 2^53 − 1      | no                                                                                                   | no bound      | `422`                                                                        |
+| `turns`             | query  | `^[1-9][0-9]{0,15}$`, ≤ 2^53 − 1      | no                                                                                                   | `20`          | `422`                                                                        |
 | `Last-Event-ID`     | header | same as `after`                       | no                                                                                                   | –             | `422`                                                                        |
 
 A query string is read as `application/x-www-form-urlencoded`. It is split on
@@ -1397,6 +1399,7 @@ CancelResult   = { turnId, status: TurnStatus }
 SendNowResult  = { turnId, status: TurnStatus }
 EventRecord    = { seq, event: ChatEvent }
 EventsPage     = { events: EventRecord[], hasMore: boolean, lastSeq: integer, archived: boolean }
+TailPage       = { from: integer ≥ 1, events: EventRecord[], hasMore: boolean, lastSeq: integer, archived: boolean }
 Capability     = { id, label (1–80), intent, args?: object, description?: string (≤ 200), icon?: string (≤ 64) }
 ErrorBody      = { code, message, retryable?: boolean }
 ```
@@ -1406,7 +1409,7 @@ ErrorBody      = { code, message, retryable?: boolean }
   and never written to events. It is a caller claim (§2.9).
 - `lastSeq` is 0 for an empty log. `openRunSeq` is the `seq` of the open run's
   `RUN_STARTED`, absent when no run is open; so `openRunSeq ≤ lastSeq`.
-- A `Conversation` or an `EventsPage` is built from one read of the
+- A `Conversation`, an `EventsPage` or a `TailPage` is built from one read of the
   conversation, so its fields agree: when `archived` is true, `lastSeq` is the
   `seq` of the log's last record, the archive's `RUN_FINISHED` (§5.4 rule 13).
 - **`lastActiveAt` is user activity** (§2.4): assistant output,
@@ -1597,15 +1600,31 @@ offers send now on the last of the text turns at the head of the queue.
 
 ### 7.6 Events (polling) and stream
 
-| Method and path                                | Success                      | Route errors                                                         |
-| ---------------------------------------------- | ---------------------------- | -------------------------------------------------------------------- |
-| `GET /conversations/{id}/events?after=&limit=` | `200 EventsPage`             | `404 conversation_not_found`, `409 cursor_ahead`                     |
-| `GET /conversations/{id}/stream?after=`        | `200 text/event-stream` (§8) | `404 conversation_not_found`, `409 cursor_ahead`, `429 rate_limited` |
+| Method and path                                        | Success                      | Route errors                                                         |
+| ------------------------------------------------------ | ---------------------------- | -------------------------------------------------------------------- |
+| `GET /conversations/{id}/events?after=&before=&limit=` | `200 EventsPage`             | `404 conversation_not_found`, `409 cursor_ahead`                     |
+| `GET /conversations/{id}/tail?turns=&before=&limit=`   | `200 TailPage`               | `404 conversation_not_found`                                         |
+| `GET /conversations/{id}/stream?after=`                | `200 text/event-stream` (§8) | `404 conversation_not_found`, `409 cursor_ahead`, `429 rate_limited` |
 
-- `events` holds the records with `seq > after`, ascending, at most `limit`.
-  `lastSeq` and `archived` come from the same read (§7.1). `hasMore` is true
-  when `lastSeq` exceeds the last returned `seq`; an empty page has
-  `hasMore: false`.
+- `events` holds the records with `seq > after`, and `seq < before` when
+  `before` is given, ascending, at most `limit`. `lastSeq` and `archived` come
+  from the same read (§7.1). `hasMore` is true when a record the page would
+  hold follows the last returned one; an empty page has `hasMore: false`.
+- **Clean start.** A `RUN_STARTED` is a clean start when, in the log before
+  it, no run is open, no text message or tool call is open, no card is open,
+  and no turn waits other than the one it starts. A reader that starts with an
+  empty timeline at a clean start draws, from that record on, the same items
+  as a reader of the whole log (§5.8), so the log can be read in pieces that
+  each begin at a clean start.
+- **`/tail`** finds the `turns`-th last `RUN_STARTED` with `seq < before`
+  (`before` defaults to `lastSeq + 1`) and returns as `from` the latest clean
+  start at or before it, or 1 when there is none, also when fewer than `turns`
+  runs started. `events` holds the records with `from ≤ seq < before`,
+  ascending, at most `limit`; `hasMore` is true when more of them follow the
+  last returned one, and the client reads them with
+  `GET …/events?after=<last seq>&before=<before>`. A `before` above
+  `lastSeq + 1` reads as `lastSeq + 1`. The route never answers
+  `409 cursor_ahead`.
 - **A cursor above `lastSeq`** (the `after` value on `/events`, the cursor of
   §8.4 on `/stream`) means the client holds a log the server does not have
   (for example after a restore). Before answering `409 cursor_ahead`, the
@@ -1820,14 +1839,22 @@ dropped as a duplicate, and it never moves the cursor.
 **Live and replayed records.**
 
 - The client captures the **replay boundary once per client instance, before
-  its first attach**, from `Conversation.lastSeq` or from an `/events` page. It
-  does not change it on reconnect.
+  its first attach**, from `Conversation.lastSeq`, from an `/events` page or
+  from a `TailPage`. It does not change it on reconnect.
 - A record with `seq ≤` boundary is **replayed**; a later one is **live**. The
   app's event callback receives the flag, so an app side effect does not run
   again on reload.
 - After a `cursor_ahead` reset, the client fetches `GET /conversations/{id}`,
   takes its `lastSeq` as the new boundary, discards its timeline and
-  reattaches with `after=0`.
+  reattaches with `after=0`, or reads the tail again as below.
+
+**Starting from the tail.** A client MAY skip the start of a long log. It
+reads `GET …/tail`, applies the records from `from` with an empty timeline and
+its cursor at `from − 1`, reads the rest of the page with `/events` while
+`hasMore` is true, and then attaches from its cursor. To show earlier records,
+it reads `GET …/tail?before=<from>` into a second, empty timeline and joins
+the two (§5.9): the earlier piece ends at a clean start, so the only thing the
+later piece replaces is the earlier piece's pending items.
 
 ### 8.7 Reconnect policy
 
@@ -2125,7 +2152,7 @@ and `typescript/client/tests/contract/`.
 
 This version of the contract has none of the following: intent once-keys;
 informational cards with no actions; a log epoch (to detect a restore below the
-cursor); log snapshots or loading only the tail of a log; `ACTIVITY_DELTA`
+cursor); log snapshots; `ACTIVITY_DELTA`
 and JSON Patch; AG-UI interrupts; reasoning events; `TOOL_CALL_ARGS`; card
 expiry by timer; unarchive, rename or changing a conversation's `context`; AG-UI
 `protocolVersion`.

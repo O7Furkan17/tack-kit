@@ -447,6 +447,16 @@ export interface SubmitTurn {
   };
 }
 /**
+ * The last turns of the event log, from a clean start (CONTRACT.md §7.6).
+ */
+export interface TailPage {
+  from: number;
+  events: EventRecord[];
+  hasMore: boolean;
+  lastSeq: number;
+  archived: boolean;
+}
+/**
  * Response of the three turn routes.
  */
 export interface TurnAccepted {

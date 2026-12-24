@@ -1186,6 +1186,43 @@
       "title": "SubmitTurn",
       "type": "object"
     },
+    "TailPage": {
+      "additionalProperties": false,
+      "description": "The last turns of the event log, from a clean start (CONTRACT.md §7.6).",
+      "properties": {
+        "from": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/EventRecord"
+          },
+          "type": "array"
+        },
+        "hasMore": {
+          "type": "boolean"
+        },
+        "lastSeq": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "from",
+        "events",
+        "hasMore",
+        "lastSeq",
+        "archived"
+      ],
+      "title": "TailPage",
+      "type": "object"
+    },
     "TextMessageContent": {
       "additionalProperties": false,
       "description": "Text to append to an open message.",

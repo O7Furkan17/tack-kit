@@ -2238,10 +2238,50 @@ def _dump(value: Json) -> str:
     return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
 
 
-def render_timeline(build: Callable[[], Checkpoints]) -> str:
-    """Render one valid log's expected timelines."""
+# Read off each log by hand: a run start where no run, message, tool call or
+# card is open and no other turn waits (CONTRACT.md §7.6).
+CLEAN_STARTS: Final[dict[str, tuple[int, ...]]] = {
+    "archive-running-server-run": (1, 9),
+    "archive-while-busy": (1,),
+    "archive-while-idle": (1, 9),
+    "cancel-mid-message": (1, 13),
+    "cancel-queued-during-recovery": (1, 12),
+    "card-answer-during-open-message": (1, 21),
+    "card-answered-no-summary": (1,),
+    "card-dismiss-hidden": (1,),
+    "card-during-tool-call": (1,),
+    "card-expired-by-newer": (1,),
+    "card-open-answered": (1,),
+    "intent-chip": (1, 9),
+    "queued-then-dequeued": (1,),
+    "queued-two-text-turns-fifo": (1, 22),
+    "run-error-turn-lost": (1, 10),
+    "send-now-ahead-of-server-run": (1, 11, 19),
+    "send-now-behind-a-server-run": (1,),
+    "send-now-into-a-steering-run": (1,),
+    "send-now-sends-the-queue-together": (1, 31),
+    "server-run-custom": (1, 9),
+    "server-run-held-behind-user-turns": (1, 22),
+    "steer-into-server-run": (1, 9),
+    "steer-mid-run": (1, 23),
+    "steered-run-cancelled": (1,),
+    "text-turn": (1,),
+    "timeout-starts-queued": (1, 10),
+    "tool-call-overlap": (1,),
+    "tool-without-label": (1,),
+    "turn-durations": (1, 6),
+    "turn-failed": (1,),
+    "turn-timeout": (1,),
+}
+"""The clean starts of each valid log, keyed by the log's name."""
+
+
+def render_timeline(
+    build: Callable[[], Checkpoints], clean_starts: tuple[int, ...]
+) -> str:
+    """Render one valid log's expected timelines and its clean starts."""
     checkpoints = [{"afterSeq": seq, "timeline": timeline} for seq, timeline in build()]
-    return _dump({"checkpoints": checkpoints})
+    return _dump({"checkpoints": checkpoints, "cleanStarts": list(clean_starts)})
 
 
 def render_tolerance(build: Callable[[], Tolerance]) -> str:

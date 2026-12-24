@@ -61,6 +61,7 @@ from tack_kit.contract.rest import (
     ServerInfo,
     SubmitIntent,
     SubmitTurn,
+    TailPage,
     TurnAccepted,
     TurnStatus,
 )
@@ -121,6 +122,7 @@ __all__ = [
     "ServerSource",
     "SubmitIntent",
     "SubmitTurn",
+    "TailPage",
     "TextMessageContent",
     "TextMessageEnd",
     "TextMessageStart",

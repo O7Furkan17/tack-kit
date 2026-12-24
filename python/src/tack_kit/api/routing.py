@@ -40,7 +40,12 @@ _PATHS: Final[dict[tuple[str, ...], tuple[Route, ...]]] = {
     ("conversations", _ID, "archive"): (Route("archive", "POST"),),
     ("conversations", _ID, "turns"): (Route("submit_text", "POST"),),
     ("conversations", _ID, "intents"): (Route("submit_intent", "POST"),),
-    ("conversations", _ID, "events"): (Route("events", "GET", ("after", "limit")),),
+    ("conversations", _ID, "events"): (
+        Route("events", "GET", ("after", "before", "limit")),
+    ),
+    ("conversations", _ID, "tail"): (
+        Route("tail", "GET", ("turns", "before", "limit")),
+    ),
     ("conversations", _ID, "stream"): (Route("stream", "GET", ("after",)),),
     ("conversations", _ID, "turns", _TURN, "cancel"): (Route("cancel", "POST"),),
     ("conversations", _ID, "turns", _TURN, "send-now"): (Route("send_now", "POST"),),

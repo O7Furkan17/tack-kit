@@ -144,6 +144,20 @@ class EventsPage(WireModel):
     archived: bool
 
 
+class TailPage(WireModel):
+    """The last turns of the event log, from a clean start (CONTRACT.md §7.6).
+
+    Attributes:
+        start: The `seq` the page starts at, `from` on the wire.
+    """
+
+    start: RecordSeq = Field(alias="from")
+    events: list[EventRecord]
+    has_more: bool
+    last_seq: Seq
+    archived: bool
+
+
 class Capability(WireModel):
     """An entry the UI offers, for example in a menu, that starts an intent."""
 

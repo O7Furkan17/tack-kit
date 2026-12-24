@@ -4,7 +4,12 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { type Timeline, TimelineBuilder, itemKey } from '../../src/index.js';
+import {
+  type Timeline,
+  TimelineBuilder,
+  itemKey,
+  joinTimelines,
+} from '../../src/index.js';
 
 const fixturesDir = fileURLToPath(
   new URL('../../../../contract/fixtures/', import.meta.url),
@@ -75,6 +80,47 @@ describe('valid logs', () => {
           contractView(builder.snapshot()),
           `after seq ${String(afterSeq)}`,
         ).toStrictEqual(timeline);
+      }
+    },
+  );
+});
+
+// CONTRACT.md §7.6, §8.6: reading from a clean start and joining the earlier
+// piece gives the timeline of the whole log, after every record.
+describe('clean starts', () => {
+  it.each(names('valid', '.records.jsonl'))(
+    '%s reads the same from each clean start',
+    (name) => {
+      const records = read(`valid/${name}.records.jsonl`)
+        .split('\n')
+        .slice(0, -1)
+        .map((line) => JSON.parse(line) as unknown);
+      const { cleanStarts } = JSON.parse(
+        read(`valid/${name}.timeline.json`),
+      ) as { cleanStarts: number[] };
+      expect(cleanStarts[0]).toBe(1);
+
+      for (const start of cleanStarts) {
+        const whole = new TimelineBuilder();
+        const earlier = new TimelineBuilder();
+        const later = new TimelineBuilder({ after: start - 1 });
+        records.forEach((record, index) => {
+          whole.apply(record);
+          if (index < start - 1) {
+            earlier.apply(record);
+            return;
+          }
+          expect(later.apply(record).result).toBe('applied');
+          const joined = joinTimelines(earlier.snapshot(), later.snapshot());
+          expect(joined.after).toBe(0);
+          const where = `from ${String(start)}, after seq ${String(index + 1)}`;
+          expect(contractView(joined), where).toStrictEqual(
+            contractView(whole.snapshot()),
+          );
+          expect({ ...joined.clientTurns }, where).toStrictEqual({
+            ...whole.snapshot().clientTurns,
+          });
+        });
       }
     },
   );

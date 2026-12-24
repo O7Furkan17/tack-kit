@@ -93,6 +93,20 @@ export interface Timeline {
   readonly archived: boolean;
   /** The `seq` of the last record taken, 0 at the start. */
   readonly cursor: number;
+  /**
+   * The `seq` before the first record this timeline reads: 0 for the whole
+   * log, `from - 1` for one read from a clean start (CONTRACT.md §7.6).
+   */
+  readonly after: number;
+}
+
+/** Options of {@link TimelineBuilder}. */
+export interface TimelineBuilderOptions {
+  /**
+   * Start after this `seq`, which must be just before a clean start
+   * (CONTRACT.md §7.6). Defaults to 0, the whole log.
+   */
+  readonly after?: number;
 }
 
 /** What a reader did with one record. */
@@ -142,7 +156,8 @@ type ToolPhase = 'running' | 'ended' | 'resulted';
  * snapshots.
  */
 export class TimelineBuilder {
-  private cursor = 0;
+  private cursor: number;
+  private readonly after: number;
   private readonly items: TimelineItem[] = [];
   private readonly itemKeys: string[] = [];
   private readonly positions = new Map<string, number>();
@@ -184,6 +199,12 @@ export class TimelineBuilder {
   private lastClientTurns: Readonly<Record<string, string>> = bareRecord(
     new Map<string, string>(),
   );
+
+  /** Starts an empty timeline, at the start of the log unless told otherwise. */
+  constructor(options: TimelineBuilderOptions = {}) {
+    this.after = options.after ?? 0;
+    this.cursor = this.after;
+  }
 
   /** Decodes and applies one raw record. */
   apply(record: unknown): ApplyOutcome {
@@ -283,6 +304,7 @@ export class TimelineBuilder {
       ...(this.openRunId === undefined ? {} : { openRunId: this.openRunId }),
       archived: this.archived,
       cursor: this.cursor,
+      after: this.after,
     };
     return this.snapshotCache;
   }
@@ -678,4 +700,39 @@ function pendingItem(
     };
   }
   return undefined;
+}
+
+/**
+ * Joins a timeline read up to a clean start with the one read from it
+ * (CONTRACT.md §8.6). Every turn still waiting in `earlier` starts at or after
+ * that clean start, so its pending item is left out.
+ */
+export function joinTimelines(earlier: Timeline, later: Timeline): Timeline {
+  const items: TimelineItem[] = [];
+  const keys: string[] = [];
+  earlier.items.forEach((item, index) => {
+    if (item.kind === 'pending') return;
+    items.push(item);
+    keys.push(earlier.keys[index] ?? itemKey(item));
+  });
+  return {
+    items: [...items, ...later.items],
+    keys: [...keys, ...later.keys],
+    turns: bareRecord(
+      new Map([
+        ...Object.entries(earlier.turns),
+        ...Object.entries(later.turns),
+      ]),
+    ),
+    clientTurns: bareRecord(
+      new Map([
+        ...Object.entries(earlier.clientTurns),
+        ...Object.entries(later.clientTurns),
+      ]),
+    ),
+    ...(later.openRunId === undefined ? {} : { openRunId: later.openRunId }),
+    archived: later.archived,
+    cursor: later.cursor,
+    after: earlier.after,
+  };
 }

@@ -103,6 +103,31 @@ describe('createTimelineStore', () => {
     expect(store.apply(records[0]).result).toBe('applied');
   });
 
+  it('puts an earlier piece in front until the next reset', () => {
+    const store = createTimelineStore({ schedule: () => undefined });
+    const records = textTurnRecords();
+    const earlier = new TimelineBuilder();
+    records.slice(0, 4).forEach((record) => earlier.apply(record));
+    store.reset({ after: 4 });
+    records.slice(4).forEach((record) => store.apply(record));
+    let notified = 0;
+    store.subscribe(() => {
+      notified += 1;
+    });
+
+    store.prepend(earlier.snapshot());
+    expect(notified).toBe(1);
+    expect(store.getSnapshot()).toMatchObject({ after: 0, cursor: 7 });
+    expect(store.getSnapshot().items[0]).toMatchObject({ id: 'u1' });
+    store.reset();
+
+    expect(store.getSnapshot()).toMatchObject({
+      items: [],
+      after: 0,
+      cursor: 0,
+    });
+  });
+
   it('publishes on the next microtask by default', async () => {
     const store = createTimelineStore();
     textTurnRecords().forEach((record) => store.apply(record));

@@ -8,6 +8,7 @@ from tack_kit.clock import Clock, SystemClock
 from tack_kit.contract import EventRecord
 from tack_kit.contract.wire import JsonObject
 from tack_kit.ids import Uuid7Ids
+from tack_kit.log.clean import CleanStarts
 from tack_kit.log.kernel import Plan, StoredRecord, View
 from tack_kit.log.state import CardRow, ConversationState, TurnRow
 from tack_kit.store.base import (
@@ -18,6 +19,7 @@ from tack_kit.store.base import (
     LogPage,
     Need,
     Step,
+    TailPage,
     is_active,
     is_due,
     open_run_seq,
@@ -33,6 +35,12 @@ class _Log:
         self.turns: dict[str, TurnRow] = {}
         self.client_turns: dict[str, str] = {}
         self.cards: dict[str, CardRow] = {}
+        self.starts = CleanStarts()
+
+    def append(self, records: Sequence[StoredRecord]) -> None:
+        self.records += records
+        for record in records:
+            self.starts.add(record.seq, record.data)
 
 
 class MemoryStore:
@@ -165,7 +173,7 @@ class MemoryStore:
             open_run_seq=rebuilt.open_run_seq,
         )
         log = _Log()
-        log.records = list(rebuilt.records)
+        log.append(rebuilt.records)
         log.cards = dict(rebuilt.cards)
         self._rows[row.id] = row
         self._logs[row.id] = log
@@ -285,7 +293,7 @@ class MemoryStore:
         # Whatever can refuse the plan runs before the first write, and nothing
         # awaits after it.
         run_seq = open_run_seq(row, plan)
-        log.records += plan.append
+        log.append(plan.append)
         for turn in plan.turns:
             log.turns[turn.turn_id] = turn
             if turn.info.source != "server":
@@ -318,9 +326,9 @@ class MemoryStore:
             active.discard(key)
 
     async def read_log(
-        self, conversation_id: str, after: int, limit: int
+        self, conversation_id: str, after: int, limit: int, before: int | None = None
     ) -> LogPage | None:
-        """Read records after a cursor.
+        """Read records after a cursor and below `before`.
 
         Raises:
             ValueError: `limit` is negative.
@@ -330,12 +338,37 @@ class MemoryStore:
         log = self._logs.get(conversation_id)
         if row is None or log is None:
             return None
-        start = max(after, 0)
-        # Seqs run from 1 without gaps.
-        records = tuple(log.records[start : start + limit])
+        records, more = _slice(log.records, max(after, 0), limit, before)
         return LogPage(
             records=records,
-            has_more=start + len(records) < len(log.records),
+            has_more=more,
+            last_seq=row.state.last_seq,
+            archived=row.state.archived,
+        )
+
+    async def read_tail(
+        self, conversation_id: str, turns: int, before: int | None, limit: int
+    ) -> TailPage | None:
+        """Read the last turns below `before` from a clean start.
+
+        Raises:
+            ValueError: `limit` is negative or `turns` is below 1.
+        """
+        _check_limit(limit)
+        if turns < 1:
+            msg = f"turns must be at least 1, got {turns}"
+            raise ValueError(msg)
+        row = self._rows.get(conversation_id)
+        log = self._logs.get(conversation_id)
+        if row is None or log is None:
+            return None
+        end = len(log.records) + 1 if before is None else before
+        start = log.starts.start_for(turns, end)
+        records, more = _slice(log.records, start - 1, limit, end)
+        return TailPage(
+            start=start,
+            records=records,
+            has_more=more,
             last_seq=row.state.last_seq,
             archived=row.state.archived,
         )
@@ -367,6 +400,16 @@ class MemoryStore:
                 del self._active[caller_id]
         if self._notifier is not None:
             self._notifier.publish(conversation_id)
+
+
+def _slice(
+    records: list[StoredRecord], after: int, limit: int, before: int | None
+) -> tuple[tuple[StoredRecord, ...], bool]:
+    # Seqs run from 1 without gaps, so record n sits at index n - 1.
+    end = len(records) if before is None else min(max(before - 1, 0), len(records))
+    start = min(after, end)
+    page = tuple(records[start : min(start + limit, end)])
+    return page, start + len(page) < end
 
 
 def _check_limit(limit: int) -> None:

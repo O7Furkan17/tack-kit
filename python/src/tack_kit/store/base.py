@@ -162,6 +162,22 @@ class LogPage:
     archived: bool
 
 
+@dataclass(frozen=True)
+class TailPage:
+    """The last turns of a log, read in one snapshot (CONTRACT.md §7.6).
+
+    Attributes:
+        start: The `from` of the page: a clean start, or 1.
+        has_more: Whether records below `before` follow the last one returned.
+    """
+
+    start: int
+    records: tuple[StoredRecord, ...]
+    has_more: bool
+    last_seq: int
+    archived: bool
+
+
 Step = Callable[[View, int], Plan]
 """Decides one command on a view and the clock reading in ms (`kernel.step`)."""
 
@@ -258,14 +274,32 @@ class Store(Protocol):
         ...
 
     async def read_log(
-        self, conversation_id: str, after: int, limit: int
+        self, conversation_id: str, after: int, limit: int, before: int | None = None
     ) -> LogPage | None:
         """Read records with a greater `seq` than `after`, in one snapshot.
+
+        Args:
+            conversation_id: The conversation.
+            after: Only records with a greater `seq`.
+            limit: At most this many records.
+            before: Only records with a smaller `seq`; None for no bound.
 
         Returns None when the conversation does not exist.
 
         Raises:
             ValueError: `limit` is negative.
+        """
+        ...
+
+    async def read_tail(
+        self, conversation_id: str, turns: int, before: int | None, limit: int
+    ) -> TailPage | None:
+        """Read the last `turns` turns below `before` from a clean start (§7.6).
+
+        Returns None when the conversation does not exist.
+
+        Raises:
+            ValueError: `limit` is negative or `turns` is below 1.
         """
         ...
 

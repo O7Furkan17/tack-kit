@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from tack_kit.contract import EventRecord
 from tack_kit.contract.fixtures import VALID_SUFFIX
 from tack_kit.contract.reader_fixtures import TIMELINE_SUFFIX, TOLERANCE_SUFFIX
+from tack_kit.log.clean import CleanStarts
 
 FIXTURES_DIR = Path(__file__).resolve().parents[3] / "contract" / "fixtures"
 TOLERANCE_FILES = sorted((FIXTURES_DIR / "tolerance").glob(f"*{TOLERANCE_SUFFIX}"))
@@ -64,3 +65,14 @@ def test_records_a_reader_cannot_use_are_rejected_by_the_models(path: Path) -> N
             continue
         with pytest.raises(ValidationError):
             EventRecord.model_validate_json(json.dumps(step["record"]))
+
+
+@pytest.mark.parametrize("path", _by_name(TIMELINE_FILES))
+def test_the_server_finds_the_clean_starts_read_off_by_hand(path: Path) -> None:
+    # CONTRACT.md §7.6.
+    log = path.with_name(path.name.removesuffix(TIMELINE_SUFFIX) + VALID_SUFFIX)
+    starts = CleanStarts()
+    for line in log.read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        starts.add(record["seq"], json.dumps(record["event"]).encode())
+    assert starts.clean == _load(path)["cleanStarts"]

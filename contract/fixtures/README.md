@@ -26,7 +26,10 @@ timeline (CONTRACT.md §5.9) a reader must hold after chosen records of
 the log, as `checkpoints` of `{afterSeq, timeline}`. The last checkpoint
 is the end of the log. These expectations are written by hand in
 `reader_fixtures.py`, so a reader is checked against them, not against
-its own earlier output.
+its own earlier output. `cleanStarts` lists the `seq` of every clean
+start of the log (CONTRACT.md §7.6), also read off by hand: a reader
+that starts at one with an empty timeline and joins the earlier piece
+must hold the same timeline as a reader of the whole log.
 
 | Fixture | Scenario |
 | --- | --- |
@@ -200,6 +203,7 @@ diff.
 | `due-run` | A cancel or an archive that arrives while recovery would end the open run is decided on the log first: a cancelled or archived open run gets no RUN_ERROR, a cancelled queued turn is dequeued before recovery's records, and a refused cancel leaves recovery to write as usual, as do a cancel of an unknown turn and a cancel of an ended turn, which returns that turn's final status. A new turn comes after recovery: it starts at once when the queue was empty, and five queued turns behind a due run leave room for a sixth. The current and list routes touch no conversation, so they write no recovery and show the open run, until a read of the conversation writes it. |
 | `recovery-cause` | With a 200 ms lease and turns of 1 s (turnDefaultSeconds 1): a lease expires at its expiry (at or past), a deadline passes only after it, and recovery names the first cause, so a dead worker gets turn_lost even long after the deadline, and a live one that never ends gets turn_timeout, in one append with the queued turn's start. A replay that arrives while recovery is due writes nothing of its own: recovery is written first, and the replay reads the status after it. |
 | `events-and-stream` | A page's lastSeq and archived come from one read and an empty page has hasMore false. The stream cursor is the larger of after and a trimmed Last-Event-ID, which only the stream reads. On an archived conversation the stream sends the records after the cursor with the §8.2 headers, uncompressed whatever Accept or Accept-Encoding says, and closes after the last one. |
+| `tail` | The tail starts at the latest clean start at or before the turns-th last run start below before, or at 1: a run start with a turn still waiting behind it is not one. The rest of a page that hit its limit is read from /events with the same before, and a before past the log reads as the end. |
 | `idempotency` | A replay with the same route and meaning fields returns the turn with created false and writes nothing; an absent args equals {} both ways; other args, other text or another route answer 409 idempotency_conflict; pageContext is not compared. A new turn's status is the one its acceptance append gave it. |
 | `turn-duration-off` | With the default settings a request may not name a duration: a body with maxSeconds, on any of the three turn routes, answers 422 invalid_request and writes nothing, and /health has no turnRequestMaxSeconds. A turn runs with turnDefaultSeconds, or with the duration the app gives its intent, and its RUN_STARTED carries it. |
 | `turn-duration-lowered` | A server that lowers only turnMaxSeconds, to 300, lowers the default duration with it: /health publishes turnDefaultSeconds 300, and a turn whose request and app name no duration runs with 300. |

@@ -11,7 +11,7 @@ import signal
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, Final, TypeVar, cast
+from typing import Any, Final, TypeVar, cast, overload
 
 from pydantic import BaseModel
 
@@ -101,6 +101,8 @@ _QUERY: Final[dict[str, re.Pattern[str]]] = {
     "limit": re.compile(r"[1-9][0-9]{0,3}"),
     "cursor": re.compile(r"(?s).{1,512}"),
     "after": re.compile(r"0|[1-9][0-9]{0,15}"),
+    "before": re.compile(r"[1-9][0-9]{0,15}"),
+    "turns": re.compile(r"[1-9][0-9]{0,15}"),
 }
 _MAX_SAFE: Final = 2**53 - 1
 _ALLOW_HEADERS: Final = "Authorization, Content-Type, Last-Event-ID, Tack-Kit-Contract"
@@ -108,6 +110,7 @@ _EXPOSE_HEADERS: Final = "Tack-Kit-Contract, Retry-After"
 _CORS_MAX_AGE: Final = "600"
 _HOST_POLL_SECONDS: Final = 0.25
 _RETRY_MS: Final = 3000
+_TAIL_TURNS: Final = 20
 _KEEPALIVE_MS: Final = 15_000
 _ID_ERRORS: Final = {
     "{id}": "conversation_not_found",
@@ -137,6 +140,24 @@ class _Reply(Exception):  # noqa: N818 - it carries success answers too
         self.body = body
         self.headers = list(headers)
         self.preflight = preflight
+
+
+@overload
+def _seq_param(request: "_Request", name: str, default: int) -> int: ...
+@overload
+def _seq_param(request: "_Request", name: str, default: None) -> int | None: ...
+def _seq_param(request: "_Request", name: str, default: int | None) -> int | None:
+    raw = request.query.get(name)
+    if raw is None:
+        return default
+    value = int(raw)
+    if value > _MAX_SAFE:
+        raise _error("invalid_request")
+    return value
+
+
+def _json_bool(value: bool) -> bytes:
+    return b"true" if value else b"false"
 
 
 def _error(code: str, headers: Sequence[tuple[str, str]] = ()) -> _Reply:
@@ -811,28 +832,46 @@ class ChatServer:
             await self._notifier.wait(conversation_id, seen, deadline)
 
     async def _events(self, request: _Request) -> None:
-        after = int(request.query.get("after", "0"))
-        if after > _MAX_SAFE:
-            raise _error("invalid_request")
+        after = _seq_param(request, "after", 0)
+        before = _seq_param(request, "before", None)
         row = await self._recovered(request)
-        limit = min(
+        limit = self._page_limit(request)
+        if after > row.state.last_seq and await self._wait_for(row.id, after) is None:
+            raise _error("cursor_ahead")
+        page = await self._store.read_log(row.id, after, limit, before)
+        if page is None:
+            raise _error("conversation_not_found")
+        body = b'{"events":[%b],"hasMore":%b,"lastSeq":%d,"archived":%b}' % (
+            b",".join(record_json(r.seq, r.data) for r in page.records),
+            _json_bool(page.has_more),
+            page.last_seq,
+            _json_bool(page.archived),
+        )
+        raise _Reply(200, body, [("Content-Type", "application/json")])
+
+    async def _tail(self, request: _Request) -> None:
+        turns = _seq_param(request, "turns", _TAIL_TURNS)
+        before = _seq_param(request, "before", None)
+        row = await self._recovered(request)
+        page = await self._store.read_tail(
+            row.id, turns, before, self._page_limit(request)
+        )
+        if page is None:
+            raise _error("conversation_not_found")
+        body = b'{"from":%d,"events":[%b],"hasMore":%b,"lastSeq":%d,"archived":%b}' % (
+            page.start,
+            b",".join(record_json(r.seq, r.data) for r in page.records),
+            _json_bool(page.has_more),
+            page.last_seq,
+            _json_bool(page.archived),
+        )
+        raise _Reply(200, body, [("Content-Type", "application/json")])
+
+    def _page_limit(self, request: _Request) -> int:
+        return min(
             int(request.query.get("limit", self._settings.events_page_default)),
             self._settings.events_page_max,
         )
-        if after > row.state.last_seq and await self._wait_for(row.id, after) is None:
-            raise _error("cursor_ahead")
-        page = await self._store.read_log(row.id, after, limit)
-        if page is None:
-            raise _error("conversation_not_found")
-        records = b",".join(record_json(r.seq, r.data) for r in page.records)
-        more = page.has_more
-        body = b'{"events":[%b],"hasMore":%b,"lastSeq":%d,"archived":%b}' % (
-            records,
-            b"true" if more else b"false",
-            page.last_seq,
-            b"true" if page.archived else b"false",
-        )
-        raise _Reply(200, body, [("Content-Type", "application/json")])
 
     async def _capabilities(self, request: _Request) -> None:
         scope = request.query.get("scope")

@@ -169,5 +169,8 @@
         "cursor": 26
       }
     }
+  ],
+  "cleanStarts": [
+    1
   ]
 }

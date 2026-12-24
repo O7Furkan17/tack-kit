@@ -57,6 +57,7 @@ from tack_kit.contract.http_fixtures import (
     render_http,
 )
 from tack_kit.contract.reader_fixtures import (
+    CLEAN_STARTS,
     TIMELINE_SUFFIX,
     TIMELINES,
     TOLERANCE,
@@ -1452,7 +1453,10 @@ def _render_readme() -> str:
         "the log, as `checkpoints` of `{afterSeq, timeline}`. The last checkpoint",
         "is the end of the log. These expectations are written by hand in",
         "`reader_fixtures.py`, so a reader is checked against them, not against",
-        "its own earlier output.",
+        "its own earlier output. `cleanStarts` lists the `seq` of every clean",
+        "start of the log (CONTRACT.md §7.6), also read off by hand: a reader",
+        "that starts at one with an empty timeline and joins the earlier piece",
+        "must hold the same timeline as a reader of the whole log.",
         "",
         "| Fixture | Scenario |",
         "| --- | --- |",
@@ -1549,7 +1553,9 @@ def render_fixtures() -> dict[str, str]:
     files = {"README.md": _render_readme()}
     for name in _VALID:
         files[f"valid/{name}{VALID_SUFFIX}"] = _render_valid(name)
-        files[f"valid/{name}{TIMELINE_SUFFIX}"] = render_timeline(TIMELINES[name])
+        files[f"valid/{name}{TIMELINE_SUFFIX}"] = render_timeline(
+            TIMELINES[name], CLEAN_STARTS[name]
+        )
     for name, build in TOLERANCE.items():
         files[f"tolerance/{name}{TOLERANCE_SUFFIX}"] = render_tolerance(build)
     for name, invalid in _INVALID.items():

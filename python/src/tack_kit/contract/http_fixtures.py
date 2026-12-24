@@ -441,6 +441,19 @@ def _page(
     }
 
 
+def _tail(
+    start: int,
+    records: Sequence[dict[str, Json]],
+    *,
+    more: bool,
+    last_seq: int,
+) -> dict[str, Json]:
+    return {
+        "from": start,
+        **_page(records, more=more, last_seq=last_seq, archived=False),
+    }
+
+
 def _list(*conversations: dict[str, Json]) -> dict[str, Json]:
     return {"conversations": list(conversations)}
 
@@ -2287,6 +2300,63 @@ def _(logs: ValidLog) -> dict[str, Json]:
                 body_text=_frames(frames),
             ),
         )
+    return f.build()
+
+
+@_http("tail")
+def _(logs: ValidLog) -> dict[str, Json]:
+    f = _Builder(
+        logs,
+        "The tail starts at the latest clean start at or before the turns-th last "
+        "run start below before, or at 1: a run start with a turn still waiting "
+        "behind it is not one. The rest of a page that hit its limit is read from "
+        "/events with the same before, and a before past the log reads as the end.",
+        ["§7.6", "§7.0 Parameters"],
+        clock=_T + 1000,
+    )
+    # Run starts at 1, 14 and 22. t3 still waits when t2 starts at 14, so only
+    # 1 and 22 are clean starts.
+    log = f.seed(
+        "c1", "help-panel", _T, "valid/queued-two-text-turns-fifo.records.jsonl"
+    )
+    f.seed("c3", "help-panel", _T)
+
+    def tail(conv: str, query: str, body: dict[str, Json]) -> None:
+        path = f"/conversations/{conv}/tail" + (f"?{query}" if query else "")
+        f.exchange(_get(path), _ok(200, body))
+
+    def seqs(first: int, end: int) -> list[dict[str, Json]]:
+        return log[first - 1 : end - 1]
+
+    tail("c1", "", _tail(1, log, more=False, last_seq=29))
+    tail("c1", "turns=1", _tail(22, seqs(22, 30), more=False, last_seq=29))
+    tail("c1", "turns=2", _tail(1, log, more=False, last_seq=29))
+    tail("c1", "turns=1&before=22", _tail(1, seqs(1, 22), more=False, last_seq=29))
+    tail("c1", "turns=1&limit=3", _tail(22, seqs(22, 25), more=True, last_seq=29))
+    tail("c1", "turns=1&before=99", _tail(22, seqs(22, 30), more=False, last_seq=29))
+    tail("c1", "turns=1&before=1", _tail(1, [], more=False, last_seq=29))
+    for query, first, end, more in (
+        ("after=24&before=28", 25, 28, False),
+        ("after=24&before=28&limit=2", 25, 27, True),
+        ("after=27&before=28", 28, 28, False),
+        ("after=0&before=3", 1, 3, False),
+    ):
+        f.exchange(
+            _get(f"/conversations/c1/events?{query}"),
+            _ok(200, _page(seqs(first, end), more=more, last_seq=29, archived=False)),
+        )
+    tail("c3", "", _tail(1, [], more=False, last_seq=0))
+    for query in (
+        "turns=0",
+        "turns=abc",
+        "before=0",
+        "after=1",
+        "turns=9007199254740992",
+    ):
+        f.exchange(
+            _get(f"/conversations/c1/tail?{query}"), _err(422, "invalid_request")
+        )
+    f.exchange(_get("/conversations/c9/tail"), _err(404, "conversation_not_found"))
     return f.build()
 
 

@@ -1,0 +1,1553 @@
+{
+  "description": "The tail starts at the latest clean start at or before the turns-th last run start below before, or at 1: a run start with a turn still waiting behind it is not one. The rest of a page that hit its limit is read from /events with the same before, and a before past the log reads as the end.",
+  "rules": [
+    "§7.6",
+    "§7.0 Parameters"
+  ],
+  "ids": [],
+  "clock": 1764000001000,
+  "seed": [
+    {
+      "conversation": {
+        "id": "c1",
+        "scope": "help-panel",
+        "caller": "alice",
+        "createdAt": 1764000000000
+      },
+      "log": "valid/queued-two-text-turns-fifo.records.jsonl"
+    },
+    {
+      "conversation": {
+        "id": "c3",
+        "scope": "help-panel",
+        "caller": "alice",
+        "createdAt": 1764000000000
+      },
+      "log": []
+    }
+  ],
+  "steps": [
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "from": 1,
+            "events": [
+              {
+                "seq": 1,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000000100,
+                  "threadId": "c1",
+                  "runId": "t1",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k1",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 2,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000000100,
+                  "messageId": "u1",
+                  "role": "user"
+                }
+              },
+              {
+                "seq": 3,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000000100,
+                  "messageId": "u1",
+                  "delta": "Check the first page."
+                }
+              },
+              {
+                "seq": 4,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000000100,
+                  "messageId": "u1"
+                }
+              },
+              {
+                "seq": 5,
+                "event": {
+                  "type": "TOOL_CALL_START",
+                  "timestamp": 1764000000200,
+                  "toolCallId": "x1",
+                  "toolCallName": "Reading the first page…"
+                }
+              },
+              {
+                "seq": 6,
+                "event": {
+                  "type": "CUSTOM",
+                  "timestamp": 1764000000300,
+                  "name": "tack-kit.turn_queued",
+                  "value": {
+                    "turnId": "t2",
+                    "info": {
+                      "source": "text",
+                      "clientTurnId": "k2",
+                      "maxSeconds": 600
+                    },
+                    "text": "Also check the second page."
+                  }
+                }
+              },
+              {
+                "seq": 7,
+                "event": {
+                  "type": "CUSTOM",
+                  "timestamp": 1764000000400,
+                  "name": "tack-kit.turn_queued",
+                  "value": {
+                    "turnId": "t3",
+                    "info": {
+                      "source": "text",
+                      "clientTurnId": "k3",
+                      "maxSeconds": 600
+                    },
+                    "text": "Then compare them."
+                  }
+                }
+              },
+              {
+                "seq": 8,
+                "event": {
+                  "type": "TOOL_CALL_END",
+                  "timestamp": 1764000000500,
+                  "toolCallId": "x1"
+                }
+              },
+              {
+                "seq": 9,
+                "event": {
+                  "type": "TOOL_CALL_RESULT",
+                  "timestamp": 1764000000500,
+                  "messageId": "r1",
+                  "toolCallId": "x1",
+                  "content": ""
+                }
+              },
+              {
+                "seq": 10,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000000600,
+                  "messageId": "a1",
+                  "role": "assistant"
+                }
+              },
+              {
+                "seq": 11,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000000700,
+                  "messageId": "a1",
+                  "delta": "The first page lists five steps."
+                }
+              },
+              {
+                "seq": 12,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000000800,
+                  "messageId": "a1"
+                }
+              },
+              {
+                "seq": 13,
+                "event": {
+                  "type": "RUN_FINISHED",
+                  "timestamp": 1764000000900,
+                  "threadId": "c1",
+                  "runId": "t1",
+                  "outcome": {
+                    "type": "success"
+                  }
+                }
+              },
+              {
+                "seq": 14,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000000900,
+                  "threadId": "c1",
+                  "runId": "t2",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k2",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 15,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000000900,
+                  "messageId": "u2",
+                  "role": "user"
+                }
+              },
+              {
+                "seq": 16,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000000900,
+                  "messageId": "u2",
+                  "delta": "Also check the second page."
+                }
+              },
+              {
+                "seq": 17,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000000900,
+                  "messageId": "u2"
+                }
+              },
+              {
+                "seq": 18,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001000,
+                  "messageId": "a2",
+                  "role": "assistant"
+                }
+              },
+              {
+                "seq": 19,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001100,
+                  "messageId": "a2",
+                  "delta": "The second page lists three steps."
+                }
+              },
+              {
+                "seq": 20,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001200,
+                  "messageId": "a2"
+                }
+              },
+              {
+                "seq": 21,
+                "event": {
+                  "type": "RUN_FINISHED",
+                  "timestamp": 1764000001300,
+                  "threadId": "c1",
+                  "runId": "t2",
+                  "outcome": {
+                    "type": "success"
+                  }
+                }
+              },
+              {
+                "seq": 22,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000001300,
+                  "threadId": "c1",
+                  "runId": "t3",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k3",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 23,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3",
+                  "role": "user"
+                }
+              },
+              {
+                "seq": 24,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3",
+                  "delta": "Then compare them."
+                }
+              },
+              {
+                "seq": 25,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3"
+                }
+              },
+              {
+                "seq": 26,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001400,
+                  "messageId": "a3",
+                  "role": "assistant"
+                }
+              },
+              {
+                "seq": 27,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001500,
+                  "messageId": "a3",
+                  "delta": "The second page leaves out the setup steps."
+                }
+              },
+              {
+                "seq": 28,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001600,
+                  "messageId": "a3"
+                }
+              },
+              {
+                "seq": 29,
+                "event": {
+                  "type": "RUN_FINISHED",
+                  "timestamp": 1764000001700,
+                  "threadId": "c1",
+                  "runId": "t3",
+                  "outcome": {
+                    "type": "success"
+                  }
+                }
+              }
+            ],
+            "hasMore": false,
+            "lastSeq": 29,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail?turns=1",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "from": 22,
+            "events": [
+              {
+                "seq": 22,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000001300,
+                  "threadId": "c1",
+                  "runId": "t3",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k3",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 23,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3",
+                  "role": "user"
+                }
+              },
+              {
+                "seq": 24,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3",
+                  "delta": "Then compare them."
+                }
+              },
+              {
+                "seq": 25,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3"
+                }
+              },
+              {
+                "seq": 26,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001400,
+                  "messageId": "a3",
+                  "role": "assistant"
+                }
+              },
+              {
+                "seq": 27,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001500,
+                  "messageId": "a3",
+                  "delta": "The second page leaves out the setup steps."
+                }
+              },
+              {
+                "seq": 28,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001600,
+                  "messageId": "a3"
+                }
+              },
+              {
+                "seq": 29,
+                "event": {
+                  "type": "RUN_FINISHED",
+                  "timestamp": 1764000001700,
+                  "threadId": "c1",
+                  "runId": "t3",
+                  "outcome": {
+                    "type": "success"
+                  }
+                }
+              }
+            ],
+            "hasMore": false,
+            "lastSeq": 29,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail?turns=2",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "from": 1,
+            "events": [
+              {
+                "seq": 1,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000000100,
+                  "threadId": "c1",
+                  "runId": "t1",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k1",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 2,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000000100,
+                  "messageId": "u1",
+                  "role": "user"
+                }
+              },
+              {
+                "seq": 3,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000000100,
+                  "messageId": "u1",
+                  "delta": "Check the first page."
+                }
+              },
+              {
+                "seq": 4,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000000100,
+                  "messageId": "u1"
+                }
+              },
+              {
+                "seq": 5,
+                "event": {
+                  "type": "TOOL_CALL_START",
+                  "timestamp": 1764000000200,
+                  "toolCallId": "x1",
+                  "toolCallName": "Reading the first page…"
+                }
+              },
+              {
+                "seq": 6,
+                "event": {
+                  "type": "CUSTOM",
+                  "timestamp": 1764000000300,
+                  "name": "tack-kit.turn_queued",
+                  "value": {
+                    "turnId": "t2",
+                    "info": {
+                      "source": "text",
+                      "clientTurnId": "k2",
+                      "maxSeconds": 600
+                    },
+                    "text": "Also check the second page."
+                  }
+                }
+              },
+              {
+                "seq": 7,
+                "event": {
+                  "type": "CUSTOM",
+                  "timestamp": 1764000000400,
+                  "name": "tack-kit.turn_queued",
+                  "value": {
+                    "turnId": "t3",
+                    "info": {
+                      "source": "text",
+                      "clientTurnId": "k3",
+                      "maxSeconds": 600
+                    },
+                    "text": "Then compare them."
+                  }
+                }
+              },
+              {
+                "seq": 8,
+                "event": {
+                  "type": "TOOL_CALL_END",
+                  "timestamp": 1764000000500,
+                  "toolCallId": "x1"
+                }
+              },
+              {
+                "seq": 9,
+                "event": {
+                  "type": "TOOL_CALL_RESULT",
+                  "timestamp": 1764000000500,
+                  "messageId": "r1",
+                  "toolCallId": "x1",
+                  "content": ""
+                }
+              },
+              {
+                "seq": 10,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000000600,
+                  "messageId": "a1",
+                  "role": "assistant"
+                }
+              },
+              {
+                "seq": 11,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000000700,
+                  "messageId": "a1",
+                  "delta": "The first page lists five steps."
+                }
+              },
+              {
+                "seq": 12,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000000800,
+                  "messageId": "a1"
+                }
+              },
+              {
+                "seq": 13,
+                "event": {
+                  "type": "RUN_FINISHED",
+                  "timestamp": 1764000000900,
+                  "threadId": "c1",
+                  "runId": "t1",
+                  "outcome": {
+                    "type": "success"
+                  }
+                }
+              },
+              {
+                "seq": 14,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000000900,
+                  "threadId": "c1",
+                  "runId": "t2",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k2",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 15,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000000900,
+                  "messageId": "u2",
+                  "role": "user"
+                }
+              },
+              {
+                "seq": 16,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000000900,
+                  "messageId": "u2",
+                  "delta": "Also check the second page."
+                }
+              },
+              {
+                "seq": 17,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000000900,
+                  "messageId": "u2"
+                }
+              },
+              {
+                "seq": 18,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001000,
+                  "messageId": "a2",
+                  "role": "assistant"
+                }
+              },
+              {
+                "seq": 19,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001100,
+                  "messageId": "a2",
+                  "delta": "The second page lists three steps."
+                }
+              },
+              {
+                "seq": 20,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001200,
+                  "messageId": "a2"
+                }
+              },
+              {
+                "seq": 21,
+                "event": {
+                  "type": "RUN_FINISHED",
+                  "timestamp": 1764000001300,
+                  "threadId": "c1",
+                  "runId": "t2",
+                  "outcome": {
+                    "type": "success"
+                  }
+                }
+              },
+              {
+                "seq": 22,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000001300,
+                  "threadId": "c1",
+                  "runId": "t3",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k3",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 23,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3",
+                  "role": "user"
+                }
+              },
+              {
+                "seq": 24,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3",
+                  "delta": "Then compare them."
+                }
+              },
+              {
+                "seq": 25,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3"
+                }
+              },
+              {
+                "seq": 26,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001400,
+                  "messageId": "a3",
+                  "role": "assistant"
+                }
+              },
+              {
+                "seq": 27,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001500,
+                  "messageId": "a3",
+                  "delta": "The second page leaves out the setup steps."
+                }
+              },
+              {
+                "seq": 28,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001600,
+                  "messageId": "a3"
+                }
+              },
+              {
+                "seq": 29,
+                "event": {
+                  "type": "RUN_FINISHED",
+                  "timestamp": 1764000001700,
+                  "threadId": "c1",
+                  "runId": "t3",
+                  "outcome": {
+                    "type": "success"
+                  }
+                }
+              }
+            ],
+            "hasMore": false,
+            "lastSeq": 29,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail?turns=1&before=22",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "from": 1,
+            "events": [
+              {
+                "seq": 1,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000000100,
+                  "threadId": "c1",
+                  "runId": "t1",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k1",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 2,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000000100,
+                  "messageId": "u1",
+                  "role": "user"
+                }
+              },
+              {
+                "seq": 3,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000000100,
+                  "messageId": "u1",
+                  "delta": "Check the first page."
+                }
+              },
+              {
+                "seq": 4,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000000100,
+                  "messageId": "u1"
+                }
+              },
+              {
+                "seq": 5,
+                "event": {
+                  "type": "TOOL_CALL_START",
+                  "timestamp": 1764000000200,
+                  "toolCallId": "x1",
+                  "toolCallName": "Reading the first page…"
+                }
+              },
+              {
+                "seq": 6,
+                "event": {
+                  "type": "CUSTOM",
+                  "timestamp": 1764000000300,
+                  "name": "tack-kit.turn_queued",
+                  "value": {
+                    "turnId": "t2",
+                    "info": {
+                      "source": "text",
+                      "clientTurnId": "k2",
+                      "maxSeconds": 600
+                    },
+                    "text": "Also check the second page."
+                  }
+                }
+              },
+              {
+                "seq": 7,
+                "event": {
+                  "type": "CUSTOM",
+                  "timestamp": 1764000000400,
+                  "name": "tack-kit.turn_queued",
+                  "value": {
+                    "turnId": "t3",
+                    "info": {
+                      "source": "text",
+                      "clientTurnId": "k3",
+                      "maxSeconds": 600
+                    },
+                    "text": "Then compare them."
+                  }
+                }
+              },
+              {
+                "seq": 8,
+                "event": {
+                  "type": "TOOL_CALL_END",
+                  "timestamp": 1764000000500,
+                  "toolCallId": "x1"
+                }
+              },
+              {
+                "seq": 9,
+                "event": {
+                  "type": "TOOL_CALL_RESULT",
+                  "timestamp": 1764000000500,
+                  "messageId": "r1",
+                  "toolCallId": "x1",
+                  "content": ""
+                }
+              },
+              {
+                "seq": 10,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000000600,
+                  "messageId": "a1",
+                  "role": "assistant"
+                }
+              },
+              {
+                "seq": 11,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000000700,
+                  "messageId": "a1",
+                  "delta": "The first page lists five steps."
+                }
+              },
+              {
+                "seq": 12,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000000800,
+                  "messageId": "a1"
+                }
+              },
+              {
+                "seq": 13,
+                "event": {
+                  "type": "RUN_FINISHED",
+                  "timestamp": 1764000000900,
+                  "threadId": "c1",
+                  "runId": "t1",
+                  "outcome": {
+                    "type": "success"
+                  }
+                }
+              },
+              {
+                "seq": 14,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000000900,
+                  "threadId": "c1",
+                  "runId": "t2",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k2",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 15,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000000900,
+                  "messageId": "u2",
+                  "role": "user"
+                }
+              },
+              {
+                "seq": 16,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000000900,
+                  "messageId": "u2",
+                  "delta": "Also check the second page."
+                }
+              },
+              {
+                "seq": 17,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000000900,
+                  "messageId": "u2"
+                }
+              },
+              {
+                "seq": 18,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001000,
+                  "messageId": "a2",
+                  "role": "assistant"
+                }
+              },
+              {
+                "seq": 19,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001100,
+                  "messageId": "a2",
+                  "delta": "The second page lists three steps."
+                }
+              },
+              {
+                "seq": 20,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001200,
+                  "messageId": "a2"
+                }
+              },
+              {
+                "seq": 21,
+                "event": {
+                  "type": "RUN_FINISHED",
+                  "timestamp": 1764000001300,
+                  "threadId": "c1",
+                  "runId": "t2",
+                  "outcome": {
+                    "type": "success"
+                  }
+                }
+              }
+            ],
+            "hasMore": false,
+            "lastSeq": 29,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail?turns=1&limit=3",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "from": 22,
+            "events": [
+              {
+                "seq": 22,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000001300,
+                  "threadId": "c1",
+                  "runId": "t3",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k3",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 23,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3",
+                  "role": "user"
+                }
+              },
+              {
+                "seq": 24,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3",
+                  "delta": "Then compare them."
+                }
+              }
+            ],
+            "hasMore": true,
+            "lastSeq": 29,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail?turns=1&before=99",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "from": 22,
+            "events": [
+              {
+                "seq": 22,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000001300,
+                  "threadId": "c1",
+                  "runId": "t3",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k3",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 23,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3",
+                  "role": "user"
+                }
+              },
+              {
+                "seq": 24,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3",
+                  "delta": "Then compare them."
+                }
+              },
+              {
+                "seq": 25,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3"
+                }
+              },
+              {
+                "seq": 26,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001400,
+                  "messageId": "a3",
+                  "role": "assistant"
+                }
+              },
+              {
+                "seq": 27,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001500,
+                  "messageId": "a3",
+                  "delta": "The second page leaves out the setup steps."
+                }
+              },
+              {
+                "seq": 28,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001600,
+                  "messageId": "a3"
+                }
+              },
+              {
+                "seq": 29,
+                "event": {
+                  "type": "RUN_FINISHED",
+                  "timestamp": 1764000001700,
+                  "threadId": "c1",
+                  "runId": "t3",
+                  "outcome": {
+                    "type": "success"
+                  }
+                }
+              }
+            ],
+            "hasMore": false,
+            "lastSeq": 29,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail?turns=1&before=1",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "from": 1,
+            "events": [],
+            "hasMore": false,
+            "lastSeq": 29,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/events?after=24&before=28",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "events": [
+              {
+                "seq": 25,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3"
+                }
+              },
+              {
+                "seq": 26,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001400,
+                  "messageId": "a3",
+                  "role": "assistant"
+                }
+              },
+              {
+                "seq": 27,
+                "event": {
+                  "type": "TEXT_MESSAGE_CONTENT",
+                  "timestamp": 1764000001500,
+                  "messageId": "a3",
+                  "delta": "The second page leaves out the setup steps."
+                }
+              }
+            ],
+            "hasMore": false,
+            "lastSeq": 29,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/events?after=24&before=28&limit=2",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "events": [
+              {
+                "seq": 25,
+                "event": {
+                  "type": "TEXT_MESSAGE_END",
+                  "timestamp": 1764000001300,
+                  "messageId": "u3"
+                }
+              },
+              {
+                "seq": 26,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000001400,
+                  "messageId": "a3",
+                  "role": "assistant"
+                }
+              }
+            ],
+            "hasMore": true,
+            "lastSeq": 29,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/events?after=27&before=28",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "events": [],
+            "hasMore": false,
+            "lastSeq": 29,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/events?after=0&before=3",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "events": [
+              {
+                "seq": 1,
+                "event": {
+                  "type": "RUN_STARTED",
+                  "timestamp": 1764000000100,
+                  "threadId": "c1",
+                  "runId": "t1",
+                  "metadata": {
+                    "tack-kit": {
+                      "source": "text",
+                      "clientTurnId": "k1",
+                      "maxSeconds": 600
+                    }
+                  }
+                }
+              },
+              {
+                "seq": 2,
+                "event": {
+                  "type": "TEXT_MESSAGE_START",
+                  "timestamp": 1764000000100,
+                  "messageId": "u1",
+                  "role": "user"
+                }
+              }
+            ],
+            "hasMore": false,
+            "lastSeq": 29,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c3/tail",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "body": {
+            "from": 1,
+            "events": [],
+            "hasMore": false,
+            "lastSeq": 0,
+            "archived": false
+          }
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail?turns=0",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 422,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "error": "invalid_request"
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail?turns=abc",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 422,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "error": "invalid_request"
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail?before=0",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 422,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "error": "invalid_request"
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail?after=1",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 422,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "error": "invalid_request"
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c1/tail?turns=9007199254740992",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 422,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "error": "invalid_request"
+        },
+        "appended": []
+      }
+    },
+    {
+      "exchange": {
+        "request": {
+          "method": "GET",
+          "path": "/conversations/c9/tail",
+          "headers": {
+            "Authorization": "Bearer tok-alice",
+            "Tack-Kit-Contract": "0.1.0"
+          }
+        },
+        "response": {
+          "status": 404,
+          "headers": {
+            "Tack-Kit-Contract": "0.1.0"
+          },
+          "error": "conversation_not_found"
+        },
+        "appended": []
+      }
+    }
+  ]
+}

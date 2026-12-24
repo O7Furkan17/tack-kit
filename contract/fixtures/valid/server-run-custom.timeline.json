@@ -29,5 +29,9 @@
         "cursor": 11
       }
     }
+  ],
+  "cleanStarts": [
+    1,
+    9
   ]
 }

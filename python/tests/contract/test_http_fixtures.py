@@ -34,6 +34,7 @@ from tack_kit.contract import (
     SendNowResult,
     SubmitIntent,
     SubmitTurn,
+    TailPage,
     TurnAccepted,
 )
 from tack_kit.contract.custom import (
@@ -61,6 +62,7 @@ from tack_kit.contract.runs import (
     TextSource,
 )
 from tack_kit.contract.wire import CONTRACT_VERSION, Id
+from tack_kit.log.clean import CleanStarts
 
 FIXTURES_DIR = CONTRACT_DIR / "fixtures"
 HTTP_FILES = sorted((FIXTURES_DIR / "http").glob("*.json"))
@@ -153,6 +155,7 @@ ROUTES = [
         "SendNowResult",
     ),
     _route("GET", f"/conversations/{_ID}/events", None, "EventsPage"),
+    _route("GET", f"/conversations/{_ID}/tail", None, "TailPage"),
     _route("GET", f"/conversations/{_ID}/stream", None, None),
     _route("GET", "/capabilities", None, "CapabilityList"),
     _route("GET", "/health", None, "Health"),
@@ -165,9 +168,17 @@ SUCCESS_MODELS: dict[str, type[BaseModel]] = {
     "CancelResult": CancelResult,
     "SendNowResult": SendNowResult,
     "EventsPage": EventsPage,
+    "TailPage": TailPage,
     "CapabilityList": CapabilityList,
     "Health": Health,
 }
+
+
+def _clean_starts(records: list[Any]) -> list[int]:
+    starts = CleanStarts()
+    for record in records:
+        starts.add(record["seq"], json.dumps(record["event"]).encode())
+    return starts.clean
 
 
 def _by_name(paths: list[Path]) -> list[Any]:
@@ -793,10 +804,15 @@ def test_http_fixture_bodies_agree_with_the_log(path: Path) -> None:
         query = dict(parse_qsl(exchange.request.path.partition("?")[2]))
         events = _array(body.get("events")) if body is not None else None
         if body is not None and events is not None:
-            after = int(query.get("after", "0"))
-            assert events == records[after : after + len(events)]
+            # CONTRACT.md §7.6: a page ends below `before`; a tail starts at `from`.
+            end = min(int(query.get("before", len(records) + 1)) - 1, len(records))
+            start = int(query.get("after", "0"))
+            if "from" in body:
+                start = int(body["from"]) - 1
+                assert start + 1 in (1, *_clean_starts(records))
+            assert events == records[start : start + len(events)]
             assert body["lastSeq"] == len(records)
-            assert body["hasMore"] == (after + len(events) < len(records))
+            assert body["hasMore"] == (start + len(events) < end)
         if exchange.response.body_text is not None:
             cursor = max(
                 int(query.get("after", "0")),

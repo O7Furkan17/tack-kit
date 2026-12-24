@@ -63,8 +63,10 @@ export {
   type Timeline,
   type TimelineItem,
   TimelineBuilder,
+  type TimelineBuilderOptions,
   type ToolItem,
   itemKey,
+  joinTimelines,
 } from './timeline.js';
 export {
   type ContractVersion,

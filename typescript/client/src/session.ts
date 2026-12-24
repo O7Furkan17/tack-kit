@@ -108,8 +108,8 @@ export interface SessionOptions {
   /** Creates a `clientTurnId`. Defaults to 32 random hex digits. */
   readonly createId?: () => string;
   /**
-   * How many runs to read first, from the end of the log; earlier ones come
-   * with {@link ConversationSession.loadEarlier} (CONTRACT.md §7.6). Defaults
+   * How many runs to reach back first, from the end of the log; the read
+   * starts at a clean start, so it may hold more. Earlier ones come with {@link ConversationSession.loadEarlier} (CONTRACT.md §7.6). Defaults
    * to 20. `Infinity` reads the whole log.
    */
   readonly initialTurns?: number;

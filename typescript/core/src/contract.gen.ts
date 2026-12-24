@@ -447,7 +447,7 @@ export interface SubmitTurn {
   };
 }
 /**
- * The last turns of the event log, from a clean start (CONTRACT.md §7.6).
+ * The last runs of the event log, from a clean start (CONTRACT.md §7.6).
  */
 export interface TailPage {
   from: number;

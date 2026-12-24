@@ -349,7 +349,7 @@ class MemoryStore:
     async def read_tail(
         self, conversation_id: str, turns: int, before: int | None, limit: int
     ) -> TailPage | None:
-        """Read the last turns below `before` from a clean start.
+        """Read from the clean start at or before the `turns`-th last run start.
 
         Raises:
             ValueError: `limit` is negative or `turns` is below 1.

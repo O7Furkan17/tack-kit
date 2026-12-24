@@ -145,7 +145,7 @@ class EventsPage(WireModel):
 
 
 class TailPage(WireModel):
-    """The last turns of the event log, from a clean start (CONTRACT.md §7.6).
+    """The last runs of the event log, from a clean start (CONTRACT.md §7.6).
 
     Attributes:
         start: The `seq` the page starts at, `from` on the wire.

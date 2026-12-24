@@ -1618,8 +1618,8 @@ offers send now on the last of the text turns at the head of the queue.
   each begin at a clean start.
 - **`/tail`** finds the `turns`-th last `RUN_STARTED` with `seq < before`
   (`before` defaults to `lastSeq + 1`) and returns as `from` the latest clean
-  start at or before it, or 1 when there is none, also when fewer than `turns`
-  runs started. `events` holds the records with `from ≤ seq < before`,
+  start at or before it. `from` is 1 when fewer than `turns` runs started
+  below `before`. `events` holds the records with `from ≤ seq < before`,
   ascending, at most `limit`; `hasMore` is true when more of them follow the
   last returned one, and the client reads them with
   `GET …/events?after=<last seq>&before=<before>`. A `before` above
@@ -1844,17 +1844,20 @@ dropped as a duplicate, and it never moves the cursor.
 - A record with `seq ≤` boundary is **replayed**; a later one is **live**. The
   app's event callback receives the flag, so an app side effect does not run
   again on reload.
-- After a `cursor_ahead` reset, the client fetches `GET /conversations/{id}`,
-  takes its `lastSeq` as the new boundary, discards its timeline and
-  reattaches with `after=0`, or reads the tail again as below.
+- After a `cursor_ahead` reset, the client discards its timeline. It then
+  either fetches `GET /conversations/{id}`, takes its `lastSeq` as the new
+  boundary and reattaches with `after=0`, or reads the tail again as below and
+  takes the boundary from the `TailPage`.
 
 **Starting from the tail.** A client MAY skip the start of a long log. It
 reads `GET …/tail`, applies the records from `from` with an empty timeline and
 its cursor at `from − 1`, reads the rest of the page with `/events` while
 `hasMore` is true, and then attaches from its cursor. To show earlier records,
 it reads `GET …/tail?before=<from>` into a second, empty timeline and joins
-the two (§5.9): the earlier piece ends at a clean start, so the only thing the
-later piece replaces is the earlier piece's pending items.
+the two: the items of both in order, without the earlier piece's pending
+items; `turns` from both, the later one winning; `openRunId`, `archived` and
+the cursor from the later one. The earlier piece ends at a clean start, so its
+pending items are the only thing the later piece replaces.
 
 ### 8.7 Reconnect policy
 
@@ -1873,7 +1876,7 @@ later piece replaces is the earlier piece's pending items.
   the client, even on a `5xx`, `408` or `429`.
 - Every request a client waits on while it follows the log is given up after
   40 s without an answer and handled as a network error: reading the
-  conversation, opening the stream, and each `GET …/events` page, including
+  conversation or its tail, opening the stream, and each `GET …/events` page, including
   the pages of a gap fill.
 - A client that the app closes passes no further record, state change or
   error to the app. Turn, intent and answer requests it already sent still

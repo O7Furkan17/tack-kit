@@ -164,7 +164,7 @@ class LogPage:
 
 @dataclass(frozen=True)
 class TailPage:
-    """The last turns of a log, read in one snapshot (CONTRACT.md §7.6).
+    """The last runs of a log, read in one snapshot (CONTRACT.md §7.6).
 
     Attributes:
         start: The `from` of the page: a clean start, or 1.
@@ -284,7 +284,8 @@ class Store(Protocol):
             limit: At most this many records.
             before: Only records with a smaller `seq`; None for no bound.
 
-        Returns None when the conversation does not exist.
+        Returns:
+            The page, or None when the conversation does not exist.
 
         Raises:
             ValueError: `limit` is negative.
@@ -294,9 +295,17 @@ class Store(Protocol):
     async def read_tail(
         self, conversation_id: str, turns: int, before: int | None, limit: int
     ) -> TailPage | None:
-        """Read the last `turns` turns below `before` from a clean start (§7.6).
+        """Read from the clean start at or before the `turns`-th last run start.
 
-        Returns None when the conversation does not exist.
+        Args:
+            conversation_id: The conversation.
+            turns: How many run starts below `before` to reach back.
+            before: Only records with a smaller `seq`; None reads to the end.
+            limit: At most this many records.
+
+        Returns:
+            The page (CONTRACT.md §7.6), or None when the conversation does
+            not exist.
 
         Raises:
             ValueError: `limit` is negative or `turns` is below 1.

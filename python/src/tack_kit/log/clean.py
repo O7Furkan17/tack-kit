@@ -20,14 +20,20 @@ class CleanStarts:
     _waiting: set[str] = field(default_factory=set[str])
 
     def add(self, seq: int, data: bytes) -> None:
-        """Take the next record of the log."""
+        """Take the next record of the log.
+
+        Args:
+            seq: The record's `seq`.
+            data: The record's event as JSON.
+        """
         event = json.loads(data)
         kind = event["type"]
         if kind == "RUN_STARTED":
             turn_id = event["runId"]
             self.runs.append(seq)
             # In a valid log no run, message or tool call is open at a run
-            # start (§5.4), so only cards and waiting turns can rule one out.
+            # start (§5.1 rule 5, §5.5 rule 17), so only cards and waiting
+            # turns can rule one out.
             if not (self._cards or self._waiting - {turn_id}):
                 self.clean.append(seq)
             self._waiting.discard(turn_id)
@@ -51,12 +57,14 @@ class CleanStarts:
         Args:
             turns: How many run starts below `before` to reach back.
             before: Only records with a smaller `seq` count.
+
+        Returns:
+            The latest clean start at or before that run start, or 1.
         """
         below = _count_below(self.runs, before)
         if below < turns:
             return 1
         target = self.runs[below - turns]
-        # Two run starts are never adjacent, so `target + 1` is never one.
         reach = _count_below(self.clean, target + 1)
         return self.clean[reach - 1] if reach else 1
 

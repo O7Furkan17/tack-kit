@@ -62,7 +62,7 @@ export interface EventsQuery {
 export interface TailQuery {
   /** How many runs to reach back. Defaults to the server's 20. */
   readonly turns?: number;
-  /** Count only the records below this `seq`. */
+  /** Return only the records below this `seq`, and count runs among them. */
   readonly before?: number;
   /** Kept within 1 to 500. */
   readonly limit?: number;
@@ -133,7 +133,7 @@ export interface ChatClient {
     signal?: AbortSignal,
   ): Promise<EventsPage>;
   /**
-   * Reads the last turns of a conversation's log from a clean start
+   * Reads the last runs of a conversation's log from a clean start
    * (CONTRACT.md §7.6).
    */
   getTail(

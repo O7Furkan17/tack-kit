@@ -1188,7 +1188,7 @@
     },
     "TailPage": {
       "additionalProperties": false,
-      "description": "The last turns of the event log, from a clean start (CONTRACT.md §7.6).",
+      "description": "The last runs of the event log, from a clean start (CONTRACT.md §7.6).",
       "properties": {
         "from": {
           "maximum": 9007199254740991,

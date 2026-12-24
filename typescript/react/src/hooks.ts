@@ -1,11 +1,99 @@
-import type {
-  ChatClient,
-  ConversationSession,
-  SessionOptions,
-  SessionState,
+import {
+  type ChatClient,
+  type ConversationSession,
+  type SessionOptions,
+  type SessionState,
+  TackKitError,
 } from '@tack-kit/client';
 import type { Conversation, Timeline } from '@tack-kit/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+
+/** What {@link useChat} returns. */
+export interface ChatHandle {
+  /** The open session, or `undefined` while the conversation opens. */
+  readonly session: ConversationSession | undefined;
+  /** Why the conversation could not be opened, until {@link retry}. */
+  readonly error: TackKitError | undefined;
+  /** Tries to open the conversation again after an error. */
+  readonly retry: () => void;
+}
+
+/**
+ * Opens the caller's current conversation in `scope` and a session for it,
+ * for as long as the component is mounted.
+ *
+ * When the server no longer knows the conversation (`conversation_not_found`),
+ * the current conversation is opened again, which gives a new one. `options`
+ * is read when a session opens, like {@link useConversationSession}.
+ */
+export function useChat(
+  client: ChatClient,
+  scope: string,
+  options?: SessionOptions,
+): ChatHandle {
+  const [opened, setOpened] = useState<{
+    readonly client: ChatClient;
+    readonly scope: string;
+    readonly id: string;
+  }>();
+  const [error, setError] = useState<TackKitError>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setError(undefined);
+    client.openCurrentConversation({ scope }).then(
+      (conversation) => {
+        if (live) setOpened({ client, scope, id: conversation.id });
+      },
+      (failure: unknown) => {
+        if (live) setError(asError(failure));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, scope, attempt]);
+  const id =
+    opened?.client === client && opened.scope === scope ? opened.id : undefined;
+  const [session, setSession] = useState<ConversationSession>();
+  useEffect(() => {
+    if (id === undefined) return;
+    const created = client.createSession(id, {
+      ...options,
+      onError: (failure) => {
+        options?.onError?.(failure);
+        if (failure.code === 'conversation_not_found') {
+          setAttempt((count) => count + 1);
+        }
+      },
+    });
+    created.start();
+    setSession(created);
+    return () => {
+      created.close();
+    };
+  }, [client, id]);
+  return {
+    session:
+      id !== undefined && session?.conversationId === id ? session : undefined,
+    error,
+    retry: () => {
+      setAttempt((count) => count + 1);
+    },
+  };
+}
+
+function asError(failure: unknown): TackKitError {
+  return failure instanceof TackKitError
+    ? failure
+    : new TackKitError({
+        code: 'network',
+        message: 'The conversation could not be opened.',
+        status: 0,
+        retryable: true,
+        cause: failure,
+      });
+}
 
 /**
  * Opens a session for one conversation while the component is mounted, and

@@ -1,6 +1,7 @@
 import {
   type ChatClient,
   type ConversationSession,
+  type SessionOptions,
   type SessionState,
   TackKitError,
 } from '@tack-kit/client';
@@ -9,7 +10,12 @@ import { StrictMode, act } from 'react';
 import { type Root, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Chat, useConversationSession } from '../../src/index.js';
+import {
+  type ChatHandle,
+  Chat,
+  useChat,
+  useConversationSession,
+} from '../../src/index.js';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -41,7 +47,7 @@ function timeline(
 }
 
 class FakeSession {
-  readonly conversationId = 'c1';
+  constructor(readonly conversationId = 'c1') {}
   current = timeline([]);
   state = IDLE;
   closed = false;
@@ -570,5 +576,159 @@ describe('Chat earlier turns', () => {
       'The network failed.',
     );
     expect(button('Show earlier messages')?.disabled).toBe(false);
+  });
+});
+
+describe('useChat', () => {
+  function fakeClient(): {
+    client: ChatClient;
+    sessions: FakeSession[];
+    options: SessionOptions[];
+    opens: ReturnType<typeof vi.fn>;
+  } {
+    const sessions: FakeSession[] = [];
+    const options: SessionOptions[] = [];
+    let conversations = 0;
+    const opens = vi.fn((body: { scope: string }) => {
+      conversations += 1;
+      return Promise.resolve({ id: `c${String(conversations)}`, ...body });
+    });
+    const client = {
+      openCurrentConversation: opens,
+      createSession: (id: string, given: SessionOptions = {}) => {
+        const session = new FakeSession(id);
+        sessions.push(session);
+        options.push(given);
+        return session;
+      },
+    } as unknown as ChatClient;
+    return { client, sessions, options, opens };
+  }
+
+  let handle: ChatHandle | undefined;
+  function Probe({
+    client,
+    scope = 'help',
+    onError,
+  }: {
+    readonly client: ChatClient;
+    readonly scope?: string;
+    readonly onError?: (error: TackKitError) => void;
+  }): null {
+    handle = useChat(client, scope, onError === undefined ? {} : { onError });
+    return null;
+  }
+
+  async function mount(element: React.ReactElement): Promise<void> {
+    await act(async () => {
+      root.render(element);
+      await Promise.resolve();
+    });
+  }
+
+  it('opens the current conversation of the scope and one started session for it', async () => {
+    const { client, sessions, opens } = fakeClient();
+
+    await mount(
+      <StrictMode>
+        <Probe client={client} />
+      </StrictMode>,
+    );
+
+    expect(opens).toHaveBeenCalledWith({ scope: 'help' });
+    const open = sessions.filter((session) => !session.closed);
+    expect(open).toHaveLength(1);
+    expect(open[0]?.start).toHaveBeenCalledOnce();
+    expect(handle?.session).toBe(open[0]);
+    expect(handle?.error).toBeUndefined();
+  });
+
+  it('gives the reason the conversation did not open, and opens it on retry', async () => {
+    const { client, sessions, opens } = fakeClient();
+    const refused = new TackKitError({
+      code: 'network',
+      message: 'Offline.',
+      status: 0,
+      retryable: true,
+    });
+    opens.mockRejectedValueOnce(refused);
+
+    await mount(<Probe client={client} />);
+    expect(handle?.error).toBe(refused);
+    expect(handle?.session).toBeUndefined();
+    await act(async () => {
+      handle?.retry();
+      await Promise.resolve();
+    });
+
+    expect(handle?.error).toBeUndefined();
+    expect(sessions).toHaveLength(1);
+    expect(handle?.session).toBe(sessions[0]);
+  });
+
+  it('opens the current conversation again when the server no longer knows it', async () => {
+    const { client, sessions, options } = fakeClient();
+    const seen: string[] = [];
+    await mount(
+      <Probe client={client} onError={(error) => seen.push(error.code)} />,
+    );
+    const gone = new TackKitError({
+      code: 'conversation_not_found',
+      message: 'Gone.',
+      status: 404,
+      retryable: false,
+    });
+
+    await act(async () => {
+      options[0]?.onError?.(gone);
+      await Promise.resolve();
+    });
+
+    expect(seen).toStrictEqual(['conversation_not_found']);
+    expect(sessions[0]?.closed).toBe(true);
+    expect(handle?.session).toBe(sessions[1]);
+    expect(handle?.session?.conversationId).toBe('c2');
+  });
+
+  it('returns no session of another scope while the new one opens', async () => {
+    const { client, sessions, opens } = fakeClient();
+    await mount(<Probe client={client} />);
+    let finish!: (value: unknown) => void;
+    opens.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+
+    await mount(<Probe client={client} scope="billing" />);
+    expect(handle?.session).toBeUndefined();
+    await act(async () => {
+      finish({ id: 'c9', scope: 'billing' });
+      await Promise.resolve();
+    });
+
+    expect(sessions[0]?.closed).toBe(true);
+    expect(handle?.session?.conversationId).toBe('c9');
+  });
+
+  it('keeps the newer scope when the older answer comes last', async () => {
+    const { client, opens } = fakeClient();
+    const answers: ((value: unknown) => void)[] = [];
+    const pending = (): Promise<never> =>
+      new Promise((resolve) => {
+        answers.push(resolve as (value: unknown) => void);
+      });
+    opens.mockReturnValueOnce(pending()).mockReturnValueOnce(pending());
+    await mount(<Probe client={client} />);
+    await mount(<Probe client={client} scope="billing" />);
+
+    await act(async () => {
+      answers[1]?.({ id: 'c9', scope: 'billing' });
+      await Promise.resolve();
+      answers[0]?.({ id: 'c1', scope: 'help' });
+      await Promise.resolve();
+    });
+
+    expect(handle?.session?.conversationId).toBe('c9');
   });
 });

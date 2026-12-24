@@ -11,7 +11,9 @@ export {
   defaultChatLabels,
 } from './chat.js';
 export {
+  type ChatHandle,
   type SessionView,
+  useChat,
   useConversationSession,
   useSessionView,
 } from './hooks.js';
